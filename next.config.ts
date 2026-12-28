@@ -45,7 +45,8 @@ const nextConfig: NextConfig = {
   // Silence the Turbopack/Webpack conflict error since we have serverExternalPackages
   // which works for both.
   // @ts-ignore - NextConfig type might not have updated for this specific field yet in all versions
-  turbopack: {},
+  // WORKERS_BUILD is set by open-next.config.ts: sharp's native binary cannot load there.
+  turbopack: process.env.WORKERS_BUILD ? { resolveAlias: { sharp: './cloudflare/no-sharp.js' } } : {},
 
   webpack: (config, { isServer }) => {
     // Fix OpenTelemetry module resolution issues

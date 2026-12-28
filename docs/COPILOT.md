@@ -2588,7 +2588,11 @@ Nothing in this app wakes up on its own until this exists. No overnight supply,
 no brief waiting in the morning, no weekly Signals read, no push — every one is
 downstream of the cron, and the cron has never run.
 
-`vercel.json` is inert here (this is not a Vercel deploy), so the schedule has to
+**On Cloudflare Workers, where this runs since December 2026, there is nothing to add:**
+the Cron Trigger is in `wrangler.jsonc` and needs only `CRON_SECRET` on the Worker
+(CLAUDE.md → **Deploying**). The rest of this section is for a container.
+
+`vercel.json` is inert there (it is not a Vercel deploy), so the schedule has to
 come from Coolify. Its **Scheduled Tasks** run a command *inside the container*,
 which is the right place for it: the app is reached on localhost and Traefik is
 never involved, so the proxy timeout that turns a long brief into a 504 does not

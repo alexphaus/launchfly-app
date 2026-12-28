@@ -2,10 +2,20 @@
 // Installable, mobile-first shell for the copilot vertical. Own manifest, own
 // icons, own fonts. Body text inherits Inter from the root layout.
 import type { Metadata, Viewport } from 'next';
-import { Archivo } from 'next/font/google';
+import localFont from 'next/font/local';
 import './copilot.css';
 
-const archivo = Archivo({ subsets: ['latin'], weight: ['500', '700', '800'], variable: '--cp-font-display', display: 'swap' });
+// Served from the repo, not fetched from Google: next/font/google downloads at build
+// time, and one failed download on the build machine fails the whole deploy.
+const archivo = localFont({
+  src: [
+    { path: '../fonts/archivo-latin.woff2', weight: '500' },
+    { path: '../fonts/archivo-latin.woff2', weight: '700' },
+    { path: '../fonts/archivo-latin.woff2', weight: '800' },
+  ],
+  variable: '--cp-font-display',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   title: { absolute: 'Copilot' },

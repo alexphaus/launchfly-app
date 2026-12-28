@@ -1,13 +1,14 @@
 // src/app/layout.tsx
 import type { Metadata } from "next";
 import "./globals.css";
-import { Inter } from 'next/font/google';
+import localFont from 'next/font/local';
 import Script from 'next/script';
 import { Analytics } from "@vercel/analytics/next"
 
-const inter = Inter({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800', '900'],
+// Served from the repo, not fetched from Google: see copilot/layout.tsx.
+const inter = localFont({
+  src: './fonts/inter-latin.woff2',
+  weight: '400 900',
   display: 'swap'
 });
 

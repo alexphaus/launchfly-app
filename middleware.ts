@@ -9,6 +9,9 @@ export async function middleware(request: NextRequest) {
     request.nextUrl.pathname.startsWith('/_next/') ||
     request.nextUrl.pathname.startsWith('/favicon.ico') ||
     request.nextUrl.pathname.startsWith('/dashboard/') ||
+    // The copilot is one app on every host. Without this its own *.vercel.app address
+    // is taken for a customer's site and /copilot2 is looked up under /sites.
+    /^\/(copilot2|p|\.well-known)(\/|$)/.test(request.nextUrl.pathname) ||
     // Static assets in /public (e.g. index2.html, start.html, images) —
     // serve them as-is even on *.vercel.app preview domains
     /\.[a-zA-Z0-9]+$/.test(request.nextUrl.pathname)

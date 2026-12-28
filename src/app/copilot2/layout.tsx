@@ -7,10 +7,19 @@
 // whether four tabs beat two is to live with both, and a redesign shipped over
 // the top of the thing it replaces cannot be compared with it.
 import type { Metadata, Viewport } from 'next';
-import { Sora } from 'next/font/google';
+import localFont from 'next/font/local';
 import '../copilot/copilot.css';
 
-const sora = Sora({ subsets: ['latin'], weight: ['400', '600', '700'], variable: '--cp-font-display', display: 'swap' });
+// Served from the repo, not fetched from Google: see ../copilot/layout.tsx.
+const sora = localFont({
+  src: [
+    { path: '../fonts/sora-latin.woff2', weight: '400' },
+    { path: '../fonts/sora-latin.woff2', weight: '600' },
+    { path: '../fonts/sora-latin.woff2', weight: '700' },
+  ],
+  variable: '--cp-font-display',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   title: { absolute: 'Copilot' },

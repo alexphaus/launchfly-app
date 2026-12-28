@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "launchfly-app",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // Without this every deploy deletes the plain-text variables set in the dashboard.
+  "keep_vars": true,
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "observability": { "enabled": true },
+  // Holds requests whose work outlives their answer: see LongRequest in cloudflare/worker.ts.
+  "durable_objects": { "bindings": [{ "name": "LONG_REQUEST", "class_name": "LongRequest" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LongRequest"] }],
+  // UTC. Which route each one calls is in cloudflare/routes.ts, matched on this exact string.
+  "triggers": { "crons": ["0 21 * * *"] }
+}

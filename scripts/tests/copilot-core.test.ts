@@ -13353,3 +13353,40 @@ async function subheadSuite() {
 }
 
 subheadSuite().catch((e) => { console.error(e); process.exit(1); });
+
+// ---------------------------------------------------------------- the Cloudflare Worker
+
+import { CRON_ROUTES as cfRoutes, cronRequest as cfRequest, outlivesResponse as cfLong } from '../../cloudflare/routes';
+import { existsSync as cfExists, globSync as cfGlob, readFileSync as cfRead } from 'node:fs';
+
+/** What the Worker is told in two places, and would get quietly wrong if they disagreed. */
+async function cloudflareSuite() {
+  const wrangler = JSON.parse(cfRead('wrangler.jsonc', 'utf8').replace(/^\s*\/\/.*$/gm, ''));
+
+  /* A trigger with no route fires and does nothing; a route with no trigger never runs. */
+  assert.deepEqual(wrangler.triggers.crons, Object.keys(cfRoutes));
+  for (const path of Object.values(cfRoutes)) assert.ok(cfExists(`src/app${path}/route.ts`), `${path} exists`);
+  /* A deploy without this wipes the variables set in the dashboard. */
+  assert.equal(wrangler.keep_vars, true);
+
+  const r = cfRequest('0 21 * * *', { CRON_SECRET: 's', NEXT_PUBLIC_APP_URL: 'https://x.example' });
+  assert.equal(r.url, 'https://x.example/api/copilot/cron/daily');
+  assert.equal(r.headers.get('authorization'), 'Bearer s');
+  assert.equal(cfRequest('0 21 * * *', { COPILOT_CRON_SECRET: 'c' }).headers.get('authorization'), 'Bearer c');
+  assert.throws(() => cfRequest('0 21 * * *', {}), /CRON_SECRET/);
+  assert.throws(() => cfRequest('* * * * *', { CRON_SECRET: 's' }), /has no route/);
+
+  /* Every copilot route with after() is given room for it, or named here as one that needs seconds.
+     One added without either would be cut off mid-work in production and nowhere else. */
+  const brief = ['/api/copilot/onboard'];
+  const using = cfGlob('src/app/api/copilot/**/route.ts').filter((f) => /\bafter\(async/.test(cfRead(f, 'utf8')))
+    .map((f) => f.replace(/\\/g, '/').replace(/^src\/app|\/route\.ts$/g, '').replace(/\[[^\]]+\]/g, 'x1'));
+  assert.ok(using.length >= 6, 'the routes were found');
+  for (const path of using) assert.equal(cfLong('POST', path), !brief.includes(path), path);
+  assert.equal(cfLong('GET', '/api/copilot/lab'), false);
+  assert.equal(cfLong('POST', '/api/copilot/commissions/run'), true, 'harmless: it only gets more room');
+
+  console.log('copilot-core: cloudflare worker checks passed');
+}
+
+cloudflareSuite().catch((e) => { console.error(e); process.exit(1); });

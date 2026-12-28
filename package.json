@@ -46,7 +46,7 @@
     "linkedin-api-client": "^0.3.0",
     "lucide-react": "^0.525.0",
     "nanoid": "^5.1.5",
-    "next": "^16.0.7",
+    "next": "^16.5.3",
     "node-fetch": "^3.3.2",
     "openai": "^5.10.2",
     "pdf-parse": "^2.4.5",
@@ -64,6 +64,7 @@
     "web-push": "^3.6.7"
   },
   "devDependencies": {
+    "@opennextjs/cloudflare": "^1.21.2",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/pdf-parse": "^1.1.5",
@@ -72,6 +73,7 @@
     "@types/twilio": "^3.19.2",
     "tailwindcss": "^4",
     "tsx": "^4.20.4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wrangler": "^4.177.0"
   }
 }

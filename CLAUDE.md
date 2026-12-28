@@ -83,22 +83,35 @@ dev server cannot share `.next`; `rm -rf .next` between them.
 
 ## Deploying
 
-**Coolify watches `v2.7.1`.** That is the deploy branch, not `main`.
+**Cloudflare Workers Builds watches `v2.7.1`.** That is the deploy branch, not `main`:
+a merge to it deploys. (Until December 2026 it was Coolify; docs and comments that say
+"the container" or Traefik mean that.) Build command `npx opennextjs-cloudflare build`,
+deploy command `npx opennextjs-cloudflare deploy`. Only `/copilot2` and its API are
+looked after there; the Launchfly half is bundled along and not checked.
 
-**`vercel.json` crons are inert.** This deploy is not on Vercel, so nothing in
-that file runs. Anything that must happen on a schedule needs a Coolify
-scheduled task hitting the endpoint. As of this writing
-`/api/copilot/cron/daily` has almost certainly never fired in production —
-check with:
+- **Variables live in two lists.** Workers Builds has its own, read while building; the
+  Worker's own are read while running. `NEXT_PUBLIC_*` and the SDK keys read at import
+  (`SUPABASE_SERVICE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `OPENAI_API_KEY`,
+  `STRIPE_SECRET_KEY`, `RESEND_API_KEY`) plus `DISABLE_EXPENSIVE_AI_FUNCTIONS=true` go in both.
+- **A Worker is stopped about 30 seconds after it answers**, and `after()` with it. A
+  copilot route whose `after()` needs longer goes in `LONG_ROUTES`
+  (`cloudflare/routes.ts`), which runs it inside a Durable Object; a test fails when one
+  is in neither list. Locally nothing enforces the 30 seconds, so a missing one looks fine.
+- **Native modules do not load**: `sharp` is swapped for a stand-in that throws
+  (`WORKERS_BUILD` in `next.config.ts`), and `cloudflare/worker.ts` gives pdf.js what it
+  misses. `pdfkit` and Stagehand fail there; only Launchfly routes use them.
+- **To run it as deployed:** `npx opennextjs-cloudflare build && npx wrangler dev`, with
+  the variables in `.dev.vars`; `--test-scheduled` adds `/__scheduled?cron=0+21+*+*+*`.
+
+**`vercel.json` crons are inert.** The nightly pass is a Cron Trigger in `wrangler.jsonc`
+(`0 21 * * *`, UTC), which `cloudflare/worker.ts` turns into a call to
+`/api/copilot/cron/daily`; the Launchfly `/api/cron/*` routes are not scheduled. It needs
+`CRON_SECRET` or `COPILOT_CRON_SECRET` on the Worker, and a failed run is red under the
+Worker's Cron Events. To check it has run:
 
 ```sql
 select kind, agent, status, finished_at from copilot_agent_runs order by started_at desc limit 10;
 ```
-
-Set it up as a Coolify **Scheduled Task** running `node scripts/copilot-cron.mjs`
-on `0 21 * * *`. That executes inside the container, so it reaches the app on
-localhost and bypasses Traefik entirely — the proxy timeout does not apply to
-the cron. The route accepts either `CRON_SECRET` or `COPILOT_CRON_SECRET`.
 
 To see what the pass does without waiting for 21:00, use You → Nightly run →
 **Run again** in `/copilot2`. It runs the cron's own code path (`runNightlyPass`)

@@ -103,7 +103,15 @@ looked after there; the Launchfly half is bundled along and not checked.
 - **To run it as deployed:** `npx opennextjs-cloudflare build && npx wrangler dev`, with
   the variables in `.dev.vars`; `--test-scheduled` adds `/__scheduled?cron=0+21+*+*+*`.
 
-**`vercel.json` crons are inert.** The nightly pass is a Cron Trigger in `wrangler.jsonc`
+**Vercel can serve it too**, and is where a free account has to: Workers Free allows 10 ms
+of CPU and 50 subrequests a request, and one load of the copilot's home passes both
+(error 1102, "Too many subrequests"). Set the project's production branch to `v2.7.1`.
+`vercel.json` schedules the nightly pass there and only that: the Launchfly `/api/cron/*`
+jobs message people and spend model credits, so they stay off. Leave `CRON_SECRET` off the
+host that is not in use, or the pass runs twice a night. Uploads over 4.5 MB are refused by
+Vercel before they reach the app.
+
+**On Workers, `vercel.json` crons are inert.** The nightly pass is a Cron Trigger in `wrangler.jsonc`
 (`0 21 * * *`, UTC), which `cloudflare/worker.ts` turns into a call to
 `/api/copilot/cron/daily`; the Launchfly `/api/cron/*` routes are not scheduled. It needs
 `CRON_SECRET` or `COPILOT_CRON_SECRET` on the Worker, and a failed run is red under the

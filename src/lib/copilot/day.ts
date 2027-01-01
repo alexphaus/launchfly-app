@@ -88,29 +88,37 @@ const ID = /^[A-Za-z0-9_-]{6,64}$/;
 
 /** The rows, folded. Any order in: they are put in the order they were written. A row that makes no sense is skipped, never repaired. */
 export function dayFromEvents(rows: readonly DayEventRow[], today: string): DayHome {
-  const out = emptyDay(today);
-  const tests = new Map<string, DayTest>();
-  const asked = new Map<string, AskedFor>();
-  const since = shiftDay(today, -SLEEP_KEPT);
   const order = [...rows].sort((a, b) => a.created_at.localeCompare(b.created_at) || Number(a.id ?? 0) - Number(b.id ?? 0));
-  for (const r of order) {
+  return foldInto(emptyDay(today), order);
+}
+
+/** One more answer on a day already read: what the screen shows while the row is on its way, the same fold the server does. */
+export const applyDay = (day: DayHome, w: DayWrite): DayHome => foldInto(day, [w]);
+
+function foldInto(was: DayHome, rows: ReadonlyArray<{ event_type: string; payload: unknown }>): DayHome {
+  const { today } = was;
+  const sleep = { ...was.sleep };
+  const off = { ...was.off };
+  // Kept newest first on the day, and folded oldest first.
+  const tests = new Map([...was.tests].reverse().map((t) => [t.id, { ...t, checks: { ...t.checks } }]));
+  const asked = new Map([...was.asked].reverse().map((a) => [a.debt, a]));
+  const since = shiftDay(today, -SLEEP_KEPT);
+  for (const r of rows) {
     const p = obj(r.payload);
     const on = isIsoDay(p.on) ? p.on : null;
     if (r.event_type === SLEEP_EVENT) {
-      if (on && on >= since && on <= today && SLEPT.includes(p.slept as Slept)) out.sleep[on] = p.slept as Slept;
+      if (on && on >= since && on <= shiftDay(today, 1) && SLEPT.includes(p.slept as Slept)) sleep[on] = p.slept as Slept;
     } else if (r.event_type === ASKED_EVENT) {
       const debt = str(p.debt, 64);
-      if (on && debt) asked.set(debt, { debt, name: str(p.name, 80), on });
+      if (on && debt) { asked.delete(debt); asked.set(debt, { debt, name: str(p.name, 80), on }); }
     } else if (r.event_type === NOTICED_OFF_EVENT) {
       const key = str(p.key, 40);
-      if (on && key) out.off[key] = shiftDay(on, NOTICED_OFF_DAYS);
+      if (on && key) off[key] = shiftDay(on, NOTICED_OFF_DAYS);
     } else if (r.event_type === TEST_EVENT) {
       foldTest(tests, p, on);
     }
   }
-  out.tests = [...tests.values()].reverse();
-  out.asked = [...asked.values()].reverse();
-  return out;
+  return { ...was, sleep, off, tests: [...tests.values()].reverse(), asked: [...asked.values()].reverse() };
 }
 
 function foldTest(tests: Map<string, DayTest>, p: Record<string, unknown>, on: string | null): void {

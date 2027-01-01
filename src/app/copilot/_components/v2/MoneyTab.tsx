@@ -24,21 +24,27 @@ import type { BookPayload, EntryDefault } from '@/lib/copilot/money/bookstore';
 import {
   bookDayLabel, bookMoney, bookRateLine, categoryIcon, parseRepeat, safeLine, safeWhy, shiftMonth, turnMonth, type BookDay, type BookLine, type CalendarCell,
 } from '@/lib/copilot/money/book';
+import { beforeLine, coverTitle, shortLine } from '@/lib/copilot/money/cover';
 import type { OwedLine } from '@/lib/copilot/money/owed';
 import { parseSpoken } from '@/lib/copilot/money/spoken';
 import { get, post } from '../api';
 import type { Actions } from '../shared';
 import type { Arrival } from '../useCopilot';
-import { BOOK_VIEW_KEY, local, readCachedBook, useOutbox, writeCachedBook, type Unsent } from './bookLocal';
+import { BOOK_VIEW_KEY, cachedBookAt, local, readCachedBook, useOutbox, writeCachedBook, type Unsent } from './bookLocal';
 import EntryPad from './EntryPad';
 import { BookGlyph, IconRepeat } from './icons2';
-import { DebtForm, OwedView, PayForm } from './Owed';
+import { DebtForm, OwedView, PayForm, type DebtStart } from './Owed';
+import { BillForm } from './StartFields';
 
 /* ─── State ───────────────────────────────────────────────────────────────── */
 
 /** `heard`: the words said to the header's mic, read into the sheet when it has the book's categories (money/spoken.ts). */
-export type BookEntry = ({ kind: 'add'; heard?: string } | { kind: 'edit'; line: BookLine } | { kind: 'balance' } | { kind: 'pay'; debt: OwedLine } | { kind: 'owe'; debt?: OwedLine }) & { n: number };
-type EntryAsk = { kind: 'add'; heard?: string } | { kind: 'edit'; line: BookLine } | { kind: 'balance' } | { kind: 'pay'; debt: OwedLine } | { kind: 'owe'; debt?: OwedLine };
+export type EntryAsk = { kind: 'add'; heard?: string } | { kind: 'edit'; line: BookLine } | { kind: 'balance' } | { kind: 'pay'; debt: OwedLine }
+  /** `start`: what was said to the mic about a debt, or which way round Today asked for one. */
+  | { kind: 'owe'; debt?: OwedLine; start?: DebtStart }
+  /** The next bill, when Today knows of none. */
+  | { kind: 'bill' };
+export type BookEntry = EntryAsk & { n: number };
 
 const VIEW_KEY = BOOK_VIEW_KEY;
 const ALT_KEY = 'cp2.book.alt';
@@ -58,12 +64,17 @@ export function useBook(pid: string, say: (m: string) => void, onMoved: () => vo
   const lastEntry = useRef<BookEntry | null>(null);
   if (entry) lastEntry.current = entry;
   const at = useRef<{ month: string | null; view: string | null; init: boolean }>({ month: null, view: null, init: false });
+  // When the book on screen was read, while it is not this moment's: drawn from the phone's copy, or the last read failed.
+  const [asOf, setAsOf] = useState<number | null>(null);
+  const readAt = useRef<number | null>(null);
   // Which load is the latest: two months tapped through quickly answer out of
   // order, and the older answer must not draw over the newer month.
   const seq = useRef(0);
 
   const setBook = useCallback((b: BookPayload) => {
     setBookState(b);
+    setAsOf(null);
+    readAt.current = Date.now();
     if (!at.current.month || at.current.month === b.today.slice(0, 7)) writeCachedBook(pid, at.current.view, b);
   }, [pid]);
 
@@ -73,7 +84,7 @@ export function useBook(pid: string, say: (m: string) => void, onMoved: () => vo
       at.current = { ...at.current, view: local.get(VIEW_KEY), init: true };
       // The book as it was last drawn, at once; the fresh one replaces it a moment later.
       const cached = readCachedBook<BookPayload>(pid, at.current.view);
-      if (cached && !next.month) setBookState((b) => b ?? cached);
+      if (cached && !next.month) { setBookState((b) => b ?? cached); readAt.current ??= cachedBookAt(pid); }
     }
     at.current = { ...at.current, ...next };
     const mine = ++seq.current;
@@ -88,7 +99,9 @@ export function useBook(pid: string, say: (m: string) => void, onMoved: () => vo
       return true;
     } catch (e) {
       if (mine !== seq.current) return true;
-      setError(e instanceof Error ? e.message : 'Could not open your book.');
+      // Nothing reached is the phone's words, "Failed to fetch": said as what it means.
+      setError(e instanceof TypeError ? 'No connection.' : e instanceof Error ? e.message : 'Could not open your book.');
+      setAsOf(readAt.current);
       return false;
     }
   }, [pid, setBook]);
@@ -149,7 +162,7 @@ export function useBook(pid: string, say: (m: string) => void, onMoved: () => vo
   const closeEntry = useCallback(() => setEntry(null), []);
   return {
     book, error, busy, load, write, setView, setMonth, asked: at.current.view, entry, shownEntry: entry ?? lastEntry.current, openEntry, closeEntry, owedNext,
-    outbox, setEntryDefault,
+    outbox, setEntryDefault, asOf,
   };
 }
 export type Book = ReturnType<typeof useBook>;
@@ -282,14 +295,14 @@ export default function MoneyTab({ book, actions, say, arrival, clearArrival }: 
  * whole app down to a blank page. It says what broke and offers a reload —
  * the moves waiting in the outbox are on the phone and go after it.
  */
-export class MoneyTabGuard extends Component<{ children: ReactNode }, { error: string | null }> {
+export class MoneyTabGuard extends Component<{ children: ReactNode; what?: string }, { error: string | null }> {
   state = { error: null as string | null };
   static getDerivedStateFromError(e: unknown) { return { error: e instanceof Error ? e.message : String(e) }; }
   render() {
     if (!this.state.error) return this.props.children;
     return (
       <div className="cp-card cp2-bk-msg">
-        <h2 className="cp2-bk-h">The Money tab hit an error</h2>
+        <h2 className="cp2-bk-h">{this.props.what ?? 'The Money tab'} hit an error</h2>
         <p>{this.state.error}</p>
         <p className="cp-help">Nothing you logged is lost: it is on the server, or on this phone waiting to be sent.</p>
         <button className="cp-btn primary" onClick={() => window.location.reload()}>Reload</button>
@@ -379,7 +392,10 @@ function Started({ b, book, actions, say }: { b: BookPayload; book: Book; action
         </button>
         {/* What the balance allows today, in the currency shown; tapped, where it comes from. Before, this
             line said how to change the balance — the balance itself still does that when tapped. */}
-        {safeText
+        {/* Short for the next bill outranks what is safe today: with rent not covered, nothing is, and Today's card says the same words. */}
+        {b.cover?.state === 'short'
+          ? <button className="cp2-bk-sub cp2-bk-safe over" onClick={() => say([beforeLine(b.cover!), safeTold].filter(Boolean).join(' ') || coverTitle(b.cover!))}>{shortLine(b.cover)}</button>
+          : safeText
           ? <button className={`cp2-bk-sub cp2-bk-safe${b.safe && (b.safe.broke || b.safe.left < 0) ? ' over' : ''}`} onClick={() => say(safeTold)}>{safeText}</button>
           : <span className="cp2-bk-sub">{b.balance && b.view !== b.currency ? `${bookMoney(b.balance.amount, b.currency)} logged · ${rateLine}` : 'Tap it to say it again'}</span>}
       </div>
@@ -696,7 +712,8 @@ export function BookSheet({ book }: { book: Book }) {
     );
   }
   if (e.kind === 'pay') return <div className="cp-sheet-embed" key={e.n}><PayForm b={b} book={book} debt={e.debt} /></div>;
-  if (e.kind === 'owe') return <div className="cp-sheet-embed" key={e.n}><DebtForm b={b} book={book} debt={e.debt} /></div>;
+  if (e.kind === 'owe') return <div className="cp-sheet-embed" key={e.n}><DebtForm b={b} book={book} debt={e.debt} start={e.start} /></div>;
+  if (e.kind === 'bill') return <div className="cp-sheet-embed" key={e.n}><BillForm b={b} book={book} /></div>;
   const line = e.kind === 'edit' ? e.line : null;
   const upcomingRepeat = !!line?.repeat && line.on > b.today;
   const spoken = e.kind === 'add' && e.heard ? parseSpoken(e.heard, { categories: b.categories, today: b.today }) : null;
@@ -729,7 +746,7 @@ export function BookSheet({ book }: { book: Book }) {
   );
 }
 
-function BalanceForm({ b, book, first }: { b: BookPayload; book: Book; first?: boolean }) {
+export function BalanceForm({ b, book, first }: { b: BookPayload; book: Book; first?: boolean }) {
   const [amount, setAmount] = useState(first ? (b.suggest.balance != null ? String(b.suggest.balance) : '') : b.balance ? String(b.balance.amount) : '');
   const [currency, setCurrency] = useState(b.suggest.currency);
   const save = async () => {

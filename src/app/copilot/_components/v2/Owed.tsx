@@ -13,6 +13,7 @@ import { currencyMark } from '@/lib/copilot/money/fx';
 import { addDay } from '@/lib/copilot/money/ledger';
 import type { OwedLine } from '@/lib/copilot/money/owed';
 import { newMoveId } from './bookLocal';
+import { IconMic } from './icons2';
 import type { Book } from './MoneyTab';
 
 function dueWords(l: OwedLine, today: string): string {
@@ -98,12 +99,15 @@ export function PayForm({ b, book, debt }: { b: BookPayload; book: Book; debt: O
   );
 }
 
+/** A new debt started for the person: said to the mic ("Marco owes me 1200"), or asked for the right way round by Today. */
+export interface DebtStart { direction: 'in' | 'out'; name?: string; amount?: string; currency?: string | null; heard?: string }
+
 /** A debt written down or corrected. */
-export function DebtForm({ b, book, debt }: { b: BookPayload; book: Book; debt?: OwedLine }) {
-  const [direction, setDirection] = useState<'in' | 'out'>(debt?.direction ?? 'out');
-  const [name, setName] = useState(debt?.name ?? '');
-  const [amount, setAmount] = useState(debt ? String(debt.total) : '');
-  const [currency, setCurrency] = useState(debt?.currency ?? b.currency);
+export function DebtForm({ b, book, debt, start }: { b: BookPayload; book: Book; debt?: OwedLine; start?: DebtStart }) {
+  const [direction, setDirection] = useState<'in' | 'out'>(debt?.direction ?? start?.direction ?? 'out');
+  const [name, setName] = useState(debt?.name ?? start?.name ?? '');
+  const [amount, setAmount] = useState(debt ? String(debt.total) : start?.amount ?? '');
+  const [currency, setCurrency] = useState(debt?.currency ?? start?.currency ?? b.currency);
   const [due, setDue] = useState(debt?.due ?? '');
   const [note, setNote] = useState(debt?.note ?? '');
   const [sure, setSure] = useState(false);
@@ -120,7 +124,9 @@ export function DebtForm({ b, book, debt }: { b: BookPayload; book: Book; debt?:
   };
   return (
     <div className="cp2-pad">
-      <h3>{debt ? 'Edit this debt' : 'Add a debt'}</h3>
+      <h3>{debt ? 'Edit this debt' : start?.direction === 'in' ? 'Who owes you?' : 'Add a debt'}</h3>
+      {/* The words as heard: a name the mic got wrong is caught here, before it is kept. */}
+      {!debt && start?.heard && <div className="cp2-pad-heard"><IconMic /><div><q>{start.heard}</q></div></div>}
       {!debt && <p className="desc">Adding it does not change your balance. If you just borrowed or lent the cash, log that with + too.</p>}
       <div className="cp2-bk-seg wide" role="group" aria-label="Which way">
         <button className={direction === 'out' ? 'on' : ''} aria-pressed={direction === 'out'} disabled={fixed} onClick={() => setDirection('out')}>I owe it</button>

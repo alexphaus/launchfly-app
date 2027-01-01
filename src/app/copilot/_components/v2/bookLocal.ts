@@ -183,5 +183,25 @@ export function readCachedBook<T>(pid: string, view: string | null): T | null {
 }
 
 export function writeCachedBook(pid: string, view: string | null, book: unknown): void {
-  local.set(cacheKey(pid), JSON.stringify({ view, book }));
+  local.set(cacheKey(pid), JSON.stringify({ view, book, at: Date.now() }));
 }
+
+/** When the kept book was read: what a screen drawn from it says it is from. Null before it was kept with its time. */
+export function cachedBookAt(pid: string): number | null {
+  try {
+    const at = (JSON.parse(local.get(cacheKey(pid)) ?? 'null') as { at?: unknown } | null)?.at;
+    return typeof at === 'number' ? at : null;
+  } catch { return null; }
+}
+
+/**
+ * "Forget this device": what the phone kept of the person's money and day goes
+ * with the session, and the page kept for offline with it. Moves not sent yet
+ * stay: they are on no other machine, and signing back in sends them.
+ */
+export async function forgetKept(pid: string): Promise<void> {
+  for (const k of [cacheKey(pid), `cp2.today.${pid}`]) local.set(k, null);
+  try { await caches.delete(KEPT_PAGES); } catch { /* no cache in this browser: nothing was kept in it */ }
+}
+/** public/sw.js keeps the offline pages here. */
+const KEPT_PAGES = 'copilot-pages';

@@ -36,6 +36,8 @@ export const IconFlag = () => (<svg {...base}><path d="M5 21V4" /><path d="M5 4h
 export const IconMoney = () => (<svg {...base}><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3" /><path d="M4 7.5v10A2.5 2.5 0 0 0 6.5 20H20V8H6.5A2.5 2.5 0 0 1 4 5.5" /><circle cx="16" cy="14" r="1.2" /></svg>);
 /** Swipe: a card on top of another — the matches, one at a time (SwipeTab.tsx). */
 export const IconSwipe = () => (<svg {...base}><rect x="8" y="3.5" width="11" height="15" rx="2.5" transform="rotate(10 13.5 11)" /><rect x="4.5" y="5.5" width="11" height="15" rx="2.5" /></svg>);
+/** Back to the screen this one was opened from. */
+export const IconBack = () => (<svg {...base}><path d="M15 5l-7 7 7 7" /></svg>);
 /** Not for me, on the Swipe tab. */
 export const IconCross = () => (<svg {...base}><path d="M6 6l12 12M18 6L6 18" /></svg>);
 /** Send it: the right swipe. */

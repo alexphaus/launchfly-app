@@ -25,6 +25,7 @@ import { dayWords, roleOf, TALK_ROLES, TALK_ROLE_LABEL, COMMITMENT_LABEL, type T
 import { hoursLabel, shiftDay, type FocusLog } from './focus';
 import { localDay, RECENT_DAYS } from './review';
 import { currencyCodeOf, currencyMark } from './money/fx';
+import { lastsLine, lastsWhy, type Lasts } from './money/lasts';
 import type { AskAnswer } from './ask';
 
 /* ─── What can be asked ───────────────────────────────────────────────────── */
@@ -300,7 +301,7 @@ export interface AskedInput {
   /** The lead goal's sentence (outlook.ts), every number in it computed. */
   outlook?: { title: string; line: string } | null;
   /** Runway is cash over what goes out a month (metrics.ts computeRunwayMonths), each said with where it came from. */
-  runway?: { months: number | null; cash: number | null; outPerMonth: number | null; currency: string | null; cashFrom?: 'typed' | 'statement' | 'book' | null; outFrom?: 'typed' | 'statement' | null };
+  runway?: { months: number | null; cash: number | null; outPerMonth: number | null; currency: string | null; cashFrom?: 'typed' | 'statement' | 'book' | null; outFrom?: 'typed' | 'statement' | null; /** In days, from habits and bills (money/lasts.ts): the answer when there is one. */ lasts?: Lasts | null };
   talks?: Talk[];
   intros?: Array<{ who: string | null; days: number; said: string | null }>;
   /** Every sale logged, newest first (HomeData.wins), in the sales currency. */
@@ -382,6 +383,10 @@ export function answerAsked(a: Asked, i: AskedInput): Answer {
     }
     case 'runway': {
       const r = i.runway;
+      if (r?.lasts) {
+        const line = lastsLine(r.lasts);
+        return answer(a, today, line, `${line}.`, lastsWhy(r.lasts), 'An estimate from what you have been spending.');
+      }
       if (!r || r.months == null) {
         return answer(a, today, 'No runway yet.', 'There is no runway yet: add your cash and what you spend a month, or a bank statement, under You.', [], null, true);
       }

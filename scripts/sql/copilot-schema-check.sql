@@ -7,7 +7,7 @@
 -- does not have — a table, a column, or one of the shapes below that are
 -- neither — with the file that adds it.
 --
--- Keep this file level with supabase/migrations — currently through 20260929.
+-- Keep this file level with supabase/migrations — currently through 20270101.
 -- It stopped at 20260909 for ten releases, which meant it returned no rows for
 -- the entire commission layer and the entire working file: exactly the two
 -- features whose read paths degrade to an empty list on purpose, and therefore
@@ -113,6 +113,17 @@ missing as (
 --   20260921  widened copilot_outcomes.kind so work that is not a message can
 --             be graded at all. See below.
 wrong as (
+  select '20270101_copilot_owed_undated.sql' as migration,
+         'column' as kind,
+         'copilot_obligations' as table_name,
+         'due_on still required: a debt with no date is refused' as column_name
+  where exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'copilot_obligations'
+      and column_name = 'due_on' and is_nullable = 'NO')
+
+  union all
+
   select '20260918_copilot_working_index.sql' as migration,
          'index' as kind,
          'copilot_working_observed_key_idx' as table_name,

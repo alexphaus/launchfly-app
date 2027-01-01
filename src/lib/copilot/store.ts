@@ -69,9 +69,12 @@ import { NIGHTLY_COLUMNS, nightlyFromRow, type NightlyOutput, type NightlyRun, t
 import { resolveLlmConfig, resolvePlanConfig } from './agent/llm';
 import { ROADMAP_COLUMNS, ROADMAP_MARK_EVENT, ROADMAP_RUN_KIND, markFromEvent, roadmapRunFromRow, type RoadmapMark, type RoadmapRun } from './roadmap';
 import { EXPERIMENT_EVENT, experimentMarkFromEvent, type ExperimentMark } from './experiment';
-import { bookBalanceNow, loadMoneyRows, moneyGoals, ratesFor, refreshFinance, writeSettledFinance } from './money/store';
+import { bookBalanceNow, loadMoneyRows, moneyGoals, pendingRepeats, ratesFor, refreshFinance, writeSettledFinance } from './money/store';
 import { burnFromRows, financeFromRead, financeFromTyped, moneyHome, statementAt } from './money/ledger';
-import { latestRate, mainCurrency, toCode } from './money/fx';
+import { NO_RATES, latestRate, mainCurrency, toCode } from './money/fx';
+import { moneyLasts, type Lasts } from './money/lasts';
+import { displayName } from './money/statement';
+import { loadOwed } from './money/owedstore';
 import { resolveStatementConfig } from './money/extract';
 
 export { getProfile, logEvent, setActionStatus, touchProfile };
@@ -983,8 +986,11 @@ export async function loadHome(profileId: string): Promise<HomeData | null> {
   // The book's balance, read on its own: unreadable, runway is left as it was
   // and says why — settled without it, the cash the book gave would be wiped.
   let book: number | null = null;
+  // The repeats beside it, for how long the money lasts. Null when unreadable: no figure, rather than one without the rent.
+  const repeatsRead = pendingRepeats(profileId, today).catch((e: unknown) => { console.error('[copilot] repeats unread, so how long the money lasts falls back to runway:', e); return null; });
   try { book = fx ? await bookBalanceNow(profileId, profile.finance, today) : null; }
   catch (e) { settleError = e instanceof Error ? e.message : String(e); }
+  const repeats = await repeatsRead;
   if (fx && !settleError) {
     const was: Finance = profile.finance ?? {};
     const settled = financeFromRead(was, moneyRows.ready ? money.read : null, new Date().toISOString(), {
@@ -1008,6 +1014,19 @@ export async function loadHome(profileId: string): Promise<HomeData | null> {
   const cashForecast = typeof fin.cash === 'number'
     ? forecast({ cash: fin.cash, monthlyBurn: fin.monthly_burn ?? null }, obligationRows, nowTs)
     : null;
+
+  // The same money in days (money/lasts.ts): habits and bills, each on its day.
+  // Rows or repeats that could not be read leave the average month to say it.
+  const readable = moneyRows.ready && !moneyRows.unreadable && !!repeats;
+  const names = new Map(moneyRows.payees.map((p) => [p.key, p.name]));
+  const lasts: Lasts | null = moneyLasts({
+    finance: fin, main, fx: fx?.table ?? NO_RATES, today,
+    txs: readable ? moneyRows.txs : [], repeats: repeats ?? {},
+    recurring: money.read?.inMain ? money.read.recurring : [],
+    obligations: obligationRows,
+    own: new Set(moneyRows.payees.filter((p) => p.role === 'self').map((p) => p.key)),
+    nameOf: (key) => names.get(key) || displayName(key),
+  });
 
   const opportunities = rankOpportunities(oppsWithOutcome, { capacity: profile.capacity, huntTypes: profile.hunt_types, typeAffinity: affinity });
 
@@ -1140,6 +1159,7 @@ export async function loadHome(profileId: string): Promise<HomeData | null> {
     unresolved,
     obligations: obligationRows,
     forecast: cashForecast,
+    lasts,
     opportunities,
     diagnosis,
     edge,
@@ -2009,14 +2029,10 @@ export async function loadUnresolvedReplies(profileId: string): Promise<Array<Un
 
 const OBLIGATION_COLS = 'id, direction, counterparty, amount, currency, due_on, status, note, settled_at, created_at';
 
-/** Open money, both directions. Empty on any error: the table is hand-migrated. */
+/** Open money, both directions, at what is left of it. Empty on any error: the table is hand-migrated. */
 export async function loadObligations(profileId: string): Promise<Obligation[]> {
-  const { data, error } = await copilotDb().from('copilot_obligations')
-    .select(OBLIGATION_COLS)
-    .eq('profile_id', profileId).eq('status', 'open')
-    .order('due_on', { ascending: true }).limit(60);
-  if (error) return [];
-  return (data ?? []) as unknown as Obligation[];
+  try { return (await loadOwed(profileId)).rows; }
+  catch (e) { console.error('[copilot] debts unread, so nothing here counts them; the Money tab says why:', e); return []; }
 }
 
 /** Everything on file, settled included — the settled ones make a forecast credible. */
@@ -2024,7 +2040,7 @@ export async function loadAllObligations(profileId: string): Promise<Obligation[
   const { data, error } = await copilotDb().from('copilot_obligations')
     .select(OBLIGATION_COLS)
     .eq('profile_id', profileId)
-    .order('due_on', { ascending: true }).limit(120);
+    .order('due_on', { ascending: true, nullsFirst: false }).limit(120);
   if (error) return [];
   return (data ?? []) as unknown as Obligation[];
 }

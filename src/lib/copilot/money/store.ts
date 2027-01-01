@@ -27,6 +27,7 @@ import {
 import { anchorOf, bookBalance, type BookAnchor } from './book';
 import { latestRate, mainCurrency, rateLine, rateOn, ratesNeeded, toCode } from './fx';
 import { loadRates, type LoadedRates } from './fxstore';
+import { owedOf } from './owed';
 import {
   accountKey, cents, checkBalances, displayName, rowFingerprints, rowKey,
   type BalanceCheck, type Statement, type StatementFormat, type StatementRow,
@@ -64,7 +65,7 @@ export function isMissingColumn(e: DbError): boolean {
 }
 
 /** 42P01 from Postgres, PGRST205 from a PostgREST that has not seen the table. Both mean 20260929 is not in. */
-function isMissingTable(e: DbError): boolean {
+export function isMissingTable(e: DbError): boolean {
   return !!e && (e.code === '42P01' || e.code === 'PGRST205' || /does not exist|could not find the table/i.test(e.message ?? ''));
 }
 
@@ -118,6 +119,7 @@ export async function loadMoneyRows(profileId: string, now = new Date()): Promis
       createdAt: r.created_at ? String(r.created_at) : undefined,
       // Logged in the Money tab, not read off a file: only these move the book's balance.
       book: /^(book|repeat):/.test(String(r.fingerprint ?? '')),
+      owed: !!owedOf(r.fingerprint as string | null),
     })),
     payees: ((cp.data ?? []) as Array<Record<string, unknown>>).map((r) => ({
       key: String(r.key),
@@ -436,6 +438,21 @@ export async function bookRowsSince(profileId: string, anchor: BookAnchor): Prom
   // Twenty thousand moves since the balance was said, and more beyond: a sum
   // of the first twenty thousand would be a wrong balance that looks right.
   throw new Error('Your money book has more moves since its balance than it can add up at once. Say your balance again on the Money tab to start a fresh count.');
+}
+
+/**
+ * The repeat rule of each pending row that has one, by row id: what carries a
+ * rent past the one row written ahead (lasts.ts). Read on its own because the
+ * column is 20261001's — asked for with the rows, a server without it would
+ * lose every statement. Throws on any other failure: bills left out without a
+ * word make the money look longer than it is.
+ */
+export async function pendingRepeats(profileId: string, today: string): Promise<Record<string, string>> {
+  const { data, error } = await copilotDb().from('copilot_transactions').select('id, repeat')
+    .eq('profile_id', profileId).gt('posted_on', today).not('repeat', 'is', null).limit(PAGE);
+  if (error && (isMissingColumn(error) || isMissingTable(error))) return {};
+  if (error) throw new Error(describeDbError(error, 'Could not read your repeats.'));
+  return Object.fromEntries(((data ?? []) as Array<{ id: string; repeat: string }>).map((r) => [String(r.id), r.repeat]));
 }
 
 /** The book's balance now, or null when there is no book. Throws when its rows cannot be read: a guess here is a runway. */

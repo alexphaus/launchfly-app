@@ -4729,6 +4729,7 @@ async function weekInReview() {
   const noEdge = weekReview({ ...base, bottleneck: { kind: 'bottleneck', headline: 'Sent → Replied is where you lose most', detail: '', action: 'Change the first line' } });
   assert.equal(noEdge.change?.body, 'Change the first line');
   assert.match(weekReview({ ...base, runwayMonths: 2.4 }).change?.head ?? '', /^2.4 months of runway/);
+  assert.equal(weekReview({ ...base, runwayMonths: 0.1, lasts: 'Lasts about 5 days' }).change?.head, 'Your money: lasts about 5 days', 'one figure on the page, not two');
   assert.equal(weekReview({ ...base, runwayMonths: 6 }).change, null);
 
   // The change counts its own experiment, live, off this week's sends: it moves
@@ -7907,9 +7908,11 @@ moneyBookFaster().catch((e) => { console.error(e); process.exit(1); });
 
 /* ─── Safe to spend: what the balance allows today ─── */
 import {
-  bookView as sView, safeAfter as sAfter, safeAfterLine as sAfterLine, safeLine as sLine, safeToSpend as sSafe, safeWhy as sWhy, type BookRow as SRow,
+  bookView as sView, safeAfter as sAfter, safeAfterLine as sAfterLine, safeLine as sLine, safeToSpend as sSafeOf, safeWhy as sWhy, type BookRow as SRow,
 } from '../../src/lib/copilot/money/book';
 import { fxTable as sTable } from '../../src/lib/copilot/money/fx';
+
+import { billsAhead as biAhead, billsDue as biDue } from '../../src/lib/copilot/money/bills';
 
 async function safeToSpendSuite() {
   const today = '2026-09-30';
@@ -7917,6 +7920,18 @@ async function safeToSpendSuite() {
   const row = (r: Partial<SRow> & Pick<SRow, 'id' | 'on' | 'amount'>): SRow => ({
     currency: 'PHP', description: r.category ?? 'Money', category: null, note: null, repeat: null, createdAt: '2026-09-30T08:00:00Z', book: true, source: null, ...r,
   });
+
+  // What is due, as the book reads it: one list, shared with how long the money lasts.
+  const ahead = (rows: SRow[], over: Partial<Parameters<typeof biAhead>[0]> = {}) => {
+    const r = biAhead({ currency: 'PHP', fx: sTable([]), today, recurring: [], obligations: [], own: new Set(), nameOf: (k) => k,
+      txs: rows.map((x) => ({ id: x.id, on: x.on, amount: x.amount, currency: x.currency, key: x.note ?? x.category ?? 'Money', accountId: 'book', outcomeId: null, owed: x.owed })),
+      repeats: Object.fromEntries(rows.filter((x) => x.repeat).map((x) => [x.id, x.repeat!])), ...over });
+    return { due: biDue(r.bills, today, '2026-10-29'), undated: r.undated };
+  };
+  const sSafe = (i: { anchor: typeof anchor; balance: number; rows: SRow[]; today: string }, over = {}) => {
+    const a = ahead(i.rows, over);
+    return sSafeOf({ ...i, bills: a.due, undated: a.undated });
+  };
 
   /* 1. Nothing promised, nothing spent: the balance over thirty days. */
   const plain = sSafe({ anchor, balance: 60000, rows: [], today });
@@ -7957,7 +7972,7 @@ async function safeToSpendSuite() {
   /* 6. What it says, and why when asked. */
   assert.equal(sLine(afterCoffee, afterCoffee.left, 'PHP'), '₱1,850 safe to spend today');
   assert.equal(sLine(null, null, 'PHP'), null, 'no balance said, no line');
-  assert.equal(sWhy(withRent, 60000, 'PHP'), '₱60,000 in your book, less ₱8,000 coming up, over 30 days is ₱1,733 a day. Money that has not arrived is not counted.');
+  assert.equal(sWhy(withRent, 60000, 'PHP'), '₱60,000 in your book, less ₱8,000 coming up (Rent), over 30 days is ₱1,733 a day. Money that has not arrived is not counted.');
   assert.equal(sWhy(afterCoffee, 59850, 'PHP'), '₱59,850 in your book, over 30 days is ₱2,000 a day; ₱150 spent today. Money that has not arrived is not counted.');
 
   /* 6b. While a move is typed: what would be left after it. */
@@ -7972,19 +7987,210 @@ async function safeToSpendSuite() {
 
   /* 7. On the screen: in the book, and in the currency shown. */
   const rows = [...coffee, ...rent];
-  const v = sView({ rows, anchor, currency: 'PHP', view: 'PHP', today, month: '2026-09', fx: sTable([]), balanceNow: 59850 });
+  const v = sView({ rows, anchor, currency: 'PHP', view: 'PHP', today, month: '2026-09', fx: sTable([]), balanceNow: 59850, ahead: ahead(rows) });
   assert.equal(v.safe?.left, Math.floor((59850 + 150 - 8000) / 30 - 150));
   assert.equal(v.safeShown, v.safe?.left);
-  const eur = sView({ rows, anchor, currency: 'PHP', view: 'EUR', today, month: '2026-09', balanceNow: 59850,
+  const eur = sView({ rows, anchor, currency: 'PHP', view: 'EUR', today, month: '2026-09', balanceNow: 59850, ahead: ahead(rows),
     fx: sTable([{ base: 'PHP', quote: 'EUR', day: '2026-09-29', rate: 0.0157 }, { base: 'PHP', quote: 'EUR', day: '2026-09-30', rate: 0.0157 }]) });
   assert.equal(eur.safeShown, Math.floor(eur.safe!.left * 0.0157), 'shown in euros at the newest rate, kept in pesos');
   const unsaid = sView({ rows, anchor: null, currency: 'PHP', view: 'PHP', today, month: '2026-09', fx: sTable([]) });
   assert.equal(unsaid.safe, null);
 
+  /* 8. A bill found in the rows and a debt are promised too: the heading had already counted them, and this called them safe. */
+  const debt = { direction: 'out' as const, status: 'open' as const, amount: 3000, currency: 'PHP', due_on: '2026-10-05' as string | null, counterparty: 'Juan' };
+  const found = { key: 'RENT', name: 'Rent', amount: 8000, every: 'month' as const, perMonth: 8000, count: 3, last: '2026-09-02', next: '2026-10-02' };
+  const all = sSafe({ anchor, balance: 60000, rows: [], today }, { recurring: [found], obligations: [debt] });
+  assert.deepEqual([all.committed, all.names], [11000, ['Rent', 'Juan']]);
+  assert.match(sWhy(all, 60000, 'PHP'), /less ₱11,000 coming up \(Rent, Juan\)/);
+  assert.equal(sSafe({ anchor, balance: 60000, rows: [], today }, { obligations: [{ ...debt, due_on: '2026-05-01' }] }).committed, 3000, 'five months late is still owed');
+  assert.equal(sSafe({ anchor, balance: 60000, rows: [], today }, { obligations: [{ ...debt, direction: 'in' as const }] }).committed, 0, 'owed to you is not money you have');
+  const undated = sSafe({ anchor, balance: 60000, rows: [], today }, { obligations: [{ ...debt, due_on: null }] });
+  assert.deepEqual([undated.committed, undated.undated], [0, 3000]);
+  assert.match(sWhy(undated, 60000, 'PHP'), /₱3,000 you owe has no date, so it is not counted\./);
+
+  /* 9. A debt paid today was set aside for: paying it is not overspending. */
+  const payment = row({ id: 'p', on: today, amount: -3000, category: 'Debt', note: 'Juan', owed: true });
+  const before = sSafe({ anchor, balance: 60000, rows: [], today }, { obligations: [debt] });
+  const afterPaid = sSafe({ anchor, balance: 57000, rows: [payment], today });
+  assert.deepEqual([before.left, afterPaid.left], [1900, 1900]);
+
   console.log('copilot-core: safe to spend checks passed');
 }
 
 safeToSpendSuite().catch((e) => { console.error(e); process.exit(1); });
+
+/* ─── The calendar turned by a swipe ─── */
+import { turnMonth as tmTurn } from '../../src/lib/copilot/money/book';
+{
+  const v = { month: '2027-01', first: '2026-12', last: '2027-01' };
+  assert.equal(tmTurn(v, -1), '2026-12', 'across the year');
+  assert.equal(tmTurn(v, 1), null, 'nothing after the last month: the arrow is off there too');
+  assert.equal(tmTurn({ ...v, month: '2026-12' }, -1), null);
+  assert.equal(tmTurn({ ...v, month: '2026-12' }, 1), '2027-01');
+}
+
+/* ─── How long the money lasts, in days (money/lasts.ts) ─── */
+import { lastsLine as loLine, lastsShort as loShort, lastsWhy as loWhy, moneyLasts as loOf, spanWords as loSpan, type LastsInput as LoInput } from '../../src/lib/copilot/money/lasts';
+
+import { recurringOut as owRecurring } from '../../src/lib/copilot/money/ledger';
+
+async function moneyLastsSuite() {
+  const today = '2027-01-01'; // a Friday
+  const back = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
+  let n = 0;
+  const tx = (on: string, amount: number, key = 'FOOD', over: Partial<LoInput['txs'][number]> = {}): LoInput['txs'][number] =>
+    ({ id: `t${n++}`, on, amount, currency: 'PHP', key, accountId: 'book', outcomeId: null, book: true, ...over });
+  const daily = (amount: number, days = 60, from = 1) => Array.from({ length: days }, (_, i) => tx(back(i + from), -amount));
+  const run = (cash: number, txs: LoInput['txs'], over: Partial<LoInput> = {}) => loOf({
+    finance: { cash, monthly_burn: 30000, source: { cash: 'book', monthly_burn: 'statement' } }, main: 'PHP', fx: sTable([]), txs,
+    repeats: {}, recurring: [], obligations: [], own: new Set(), nameOf: (k) => k, today, ...over,
+  })!;
+
+  /* 1. Days, not a tenth of a month. Today is the first of them, and what it already spent is not charged twice. */
+  const plain = run(3000, daily(500));
+  assert.deepEqual([plain.days, plain.basis, Math.round(plain.perDay)], [6, 'habits', 500]);
+  assert.equal(run(2750, [...daily(500), tx(today, -250)]).days, 6, '₱250 of today’s ₱500 is spent: the same six days');
+  assert.equal(run(100, daily(500)).days, 0);
+  assert.equal(run(-50, daily(500)).days, 0);
+
+  /* 2. A bill is taken on its day. Spread over the month, ₱8,000 of rent would have read as an even slope. */
+  const rent = tx('2027-01-05', -8000, 'RENT');
+  const cut = run(9000, [...daily(500), rent]);
+  assert.equal(cut.days, 4, 'four days of ₱500, then the rent on the fifth takes more than is left');
+  assert.deepEqual(cut.bills, [{ on: '2027-01-05', amount: 8000, name: 'RENT' }]);
+  const monthly = run(40000, [...daily(500), rent], { repeats: { [rent.id]: 'monthly@5' } });
+  assert.deepEqual(monthly.bills.map((b) => b.on), ['2027-01-05', '2027-02-05'], 'a repeat comes round again');
+  const paid = [...daily(500), rent, tx('2026-12-05', -8000, 'RENT'), tx('2026-11-05', -8000, 'RENT')];
+  assert.equal(Math.round(run(40000, paid, { repeats: { [rent.id]: 'monthly@5' } }).perDay), 500, 'rent paid before is the repeat, not a habit as well');
+
+  /* 3. A rhythm found in the rows counts once, and a late one is due tomorrow rather than cancelled. */
+  const gym = { key: 'GYM', name: 'Gym', amount: 1000, every: 'month' as const, perMonth: 1000, count: 3, last: '2026-12-10', next: '2027-01-10' };
+  const gymRows = ['2026-10-10', '2026-11-10', '2026-12-10'].map((on) => tx(on, -1000, 'GYM'));
+  const g = run(10000, [...daily(500, 90), ...gymRows], { recurring: [gym] });
+  assert.deepEqual([g.days, Math.round(g.perDay), g.bills.map((b) => b.on)], [18, 500, ['2027-01-10']]);
+  const gymRepeat = tx('2027-01-10', -1000, 'GYM');
+  assert.equal(run(10000, [...daily(500, 90), ...gymRows, gymRepeat], { recurring: [gym], repeats: { [gymRepeat.id]: 'monthly@10' } }).days, 18, 'in the book and in the rows is one gym');
+  assert.equal(run(10000, [...daily(500, 90), ...gymRows, gymRepeat], { recurring: [gym] }).days, 18, 'logged ahead by hand is this turn of it');
+  assert.equal(run(10000, [...daily(500, 90), ...gymRows], { recurring: [{ ...gym, next: '2026-12-30' }] }).bills[0].on, '2027-01-02');
+
+  /* 4. Money owed by name, once; money owed to you counts for nothing. */
+  const owed = { direction: 'out' as const, status: 'open' as const, amount: 2000, currency: null, due_on: '2027-01-03', counterparty: 'Tax' };
+  assert.equal(run(4000, daily(500), { obligations: [owed] }).days, 4);
+  assert.equal(run(4000, daily(500), { obligations: [{ ...owed, direction: 'in' }] }).days, 8);
+  assert.equal(run(4000, daily(500), { obligations: [{ ...owed, status: 'settled' }] }).days, 8);
+  assert.equal(run(4000, [...daily(500), tx('2027-01-03', -2000, 'TAX')], { obligations: [owed] }).days, 4, 'logged and owed is one bill');
+
+  assert.equal(run(4000, daily(500), { obligations: [{ ...owed, due_on: '2026-08-01' }] }).days, 4, 'months late is still owed');
+  const two = run(40000, daily(500), { obligations: [{ ...owed, counterparty: 'Ana', due_on: '2026-12-01' }, { ...owed, counterparty: 'Ben', due_on: '2026-12-02' }] });
+  assert.deepEqual(two.bills.map((b) => b.name), ['Ana', 'Ben'], 'the same sum owed to two people is owed twice');
+  assert.equal(run(40000, [...daily(500), tx('2027-01-03', -2000, 'CINEMA')], { obligations: [owed] }).bills.length, 2, 'a like amount near the day is not the same bill');
+  const someday = run(4000, daily(500), { obligations: [{ ...owed, due_on: null }] });
+  assert.deepEqual([someday.days, someday.undated], [8, 2000]);
+  assert.ok(loWhy(someday).some((l) => /₱2,000 you owe has no date/.test(l)));
+  assert.equal(run(3044, [], { obligations: [owed] }).basis, 'month');
+  assert.equal(run(3044, [], { obligations: [owed] }).days, 2, 'an average month has no debt in it, so it is taken off that too');
+  const payments = ['2026-10-10', '2026-11-10', '2026-12-10'].map((on) => tx(on, -4000, 'JUAN', { owed: true }));
+  const paying = run(10000, [...daily(500, 90), ...payments]);
+  assert.deepEqual([paying.oneOffs, Math.round(paying.perDay)], [0, 500], 'paying a debt off is not a habit');
+  assert.equal(owRecurring(payments, (k) => k, today).length, 0, 'nor a bill that comes round');
+
+  /* 5. A laptop is not a habit: not in the first month, and not forgotten after it. */
+  const laptop = [...daily(500, 90), tx(back(10), -45000, 'LAPTOP')];
+  assert.equal(run(5000, laptop).days, 10);
+  assert.equal(run(5000, laptop).oneOffs, 45000);
+  assert.equal(run(60000, laptop).days, 75, 'thirty days at ₱500, then ₱1,000 a day with the one-offs spread in');
+
+  /* 6. Spending less lately counts before the month is over. */
+  const less = run(6000, [...daily(300, 30), ...daily(900, 60, 31)]);
+  assert.ok(less.perDay < 600 && less.perDay > 300, `closer to the last month than the ₱700 average: ${less.perDay}`);
+
+  /* 7. Habits by weekday: weekends cost more, so the same cash goes sooner over one. */
+  const weekends = Array.from({ length: 84 }, (_, i) => back(i + 1)).map((on) => tx(on, [0, 6].includes(new Date(`${on}T00:00:00Z`).getUTCDay()) ? -1000 : -200));
+  const onFriday = run(1500, weekends).days;
+  const monday = '2027-01-04';
+  const onMonday = run(1500, [...weekends, tx('2027-01-01', -200), tx('2027-01-02', -1000), tx('2027-01-03', -1000)], { today: monday }).days;
+  assert.ok(onMonday > onFriday, `${onMonday} days from a Monday, ${onFriday} from a Friday`);
+
+  /* 8. Too little to read a habit from, rows that stopped, or a number the person typed: one monthly figure. */
+  assert.equal(run(3044, daily(500, 6)).basis, 'month');
+  assert.equal(run(30440, daily(500, 6)).days, 30);
+  assert.equal(run(3000, daily(500, 60, 45)).basis, 'month', 'nothing logged for six weeks is not a free six weeks');
+  assert.equal(Math.round(run(3000, daily(500, 60, 10)).perDay), 500, 'ten days not logged are not ten days at zero');
+  const typed = { cash: 3000, monthly_burn: 3044, source: { cash: 'book' as const, monthly_burn: 'typed' as const } };
+  assert.deepEqual([run(0, daily(500), { finance: typed }).basis, run(0, daily(500), { finance: typed }).days], ['typed', 30]);
+  assert.equal(loOf({ ...{ main: 'PHP', fx: sTable([]), txs: daily(500), repeats: {}, recurring: [], obligations: [], own: new Set<string>(), nameOf: (k: string) => k, today }, finance: {} }), null, 'no cash, no figure');
+
+  /* 9. Own accounts and money in are not spending; another currency is converted at its day, or left out. */
+  assert.equal(run(3000, [...daily(500), ...daily(2000).map((t) => ({ ...t, key: 'SAVINGS' })), tx(back(3), 90000, 'SALARY')], { own: new Set(['SAVINGS']) }).days, 6);
+
+  const foreign = run(3000, [...daily(500), tx(back(2), -40, 'HOTEL', { currency: 'EUR' })]);
+  assert.equal(foreign.unread, 1);
+  assert.ok(loWhy(foreign).some((l) => /^1 row with no currency or no rate is left out/.test(l)), 'left out, and said');
+
+  /* 10. Said in the unit that fits, rounded down. */
+  assert.deepEqual([1, 5, 7, 8, 13, 14, 27, 60, 61, 183, 400].map(loSpan), ['1 day', '5 days', '1 week', '8 days', '13 days', '2 weeks', '3 weeks', '8 weeks', '2 months', '6 months', '13 months']);
+  assert.equal(loLine(plain), 'Lasts about 6 days');
+  assert.equal(loLine(run(100, daily(500))), 'May not last today');
+  assert.equal(loLine(run(0, daily(500))), 'No money left in your balance');
+  assert.equal(loLine(run(9e6, daily(500))), 'Lasts over 2 years');
+  assert.equal(loShort(run(100, daily(500))), 'Under a day');
+  assert.deepEqual(loWhy(cut), [
+    '₱9,000 now. A usual day takes about ₱500, from your last 60 days, recent ones counting more.',
+    'Bills on the way: RENT ₱8,000 on 5 Jan.', 'Money that has not arrived is not counted.',
+  ]);
+  const said = akAnswer({ id: 'runway', period: null, about: null, by: 'rules' }, { today, timezone: 'UTC', runway: { months: 0.1, cash: 3000, outPerMonth: 30000, currency: '₱', lasts: plain } });
+  assert.equal(said.title, 'Lasts about 6 days');
+
+  console.log('copilot-core: how long the money lasts checks passed');
+}
+
+moneyLastsSuite().catch((e) => { console.error(e); process.exit(1); });
+
+/* ─── Debts and what is paid of them (money/owed.ts) ─── */
+import { checkOwed as owCheck, lessPaid as owLess, owedFingerprint as owPrint, owedOf as owOf, owedView as owView, paidOf as owPaid, statusAfter as owStatus, type OwedPayment as OwPayment } from '../../src/lib/copilot/money/owed';
+{
+  const debt = (o: Partial<Obligation> = {}): Obligation => ({
+    id: 'd1', direction: 'out', counterparty: 'Juan', amount: 5000, currency: 'PHP', due_on: '2027-01-05', status: 'open', note: null, settled_at: null, created_at: '2026-12-01T00:00:00Z', ...o,
+  });
+  const pay = (amount: number, o: Partial<OwPayment> = {}): OwPayment => ({ debt: 'd1', move: 'm', amount: -amount, currency: 'PHP', entered: null, ...o });
+
+  /* A payment names its debt in its fingerprint, and no other row reads as one. */
+  assert.equal(owOf(owPrint('m1', 'd1')), 'd1');
+  for (const f of ['book:m1', 'repeat:m1:2027-01-05', 'csv:owed:x', null]) assert.equal(owOf(f), null);
+
+  /* What is left is the debt less its own payments; one paid in full is gone. */
+  assert.deepEqual(owLess([debt()], [pay(2000), pay(500, { debt: 'other' })]).map((o) => [o.amount, o.total, o.paid]), [[3000, 5000, 2000]]);
+  assert.equal(owLess([debt()], [pay(2000), pay(3000)]).length, 0);
+  assert.equal(owLess([debt({ amount: 0.3 })], [pay(0.1), pay(0.2)]).length, 0, 'to the cent, not to the float');
+
+  /* In the debt's own currency: €50 of €200 is €50, whatever it was in pesos. */
+  const eur = debt({ currency: '€', amount: 200 });
+  assert.equal(owPaid(eur, [pay(3200, { entered: { amount: -50, currency: 'EUR' } })]), 50);
+  assert.equal(owPaid(eur, [pay(3200)]), 0, 'pesos against euros is not a number to guess');
+
+  /* Closed by its last payment, opened by correcting it, and never opened when the person closed it. */
+  assert.equal(owStatus(debt(), 2000, 5000), 'settled');
+  assert.equal(owStatus(debt(), 0, 2000), null);
+  assert.equal(owStatus(debt({ status: 'settled' }), 5000, 2000), 'open');
+  assert.equal(owStatus(debt({ status: 'settled' }), 2000, 0), null);
+
+  /* On the screen: yours first, soonest first, undated last; no rate, no total. */
+  const v = owView([debt({ id: 'u', due_on: null }), debt({ id: 'in', direction: 'in', amount: 900 }), debt({ id: 'late', due_on: '2026-12-20' }), debt({ id: 'x', currency: 'USD', amount: 10 })],
+    { main: 'PHP', view: 'PHP', fx: sTable([]), today: '2027-01-01' });
+  assert.deepEqual(v.lines.map((l) => l.id), ['late', 'x', 'u', 'in']);
+  assert.deepEqual([v.out, v.in, v.lines[0].late, v.lines[1].shown], [10000, 900, 12, null]);
+
+  /* The form, checked. */
+  const form = { direction: 'out', name: ' Juan ', amount: '1,500', currency: 'PHP', due_on: null };
+  assert.deepEqual(owCheck(form), { direction: 'out', counterparty: 'Juan', amount: 1500, currency: 'PHP', due_on: null, note: null });
+  assert.throws(() => owCheck({ ...form, amount: 0 }), /above zero/);
+  assert.throws(() => owCheck({ ...form, name: '' }), /Who/);
+  assert.throws(() => owCheck({ ...form, due_on: '2027-02-31' }), /real date/);
+
+  assert.equal(overdueIn([debt({ direction: 'in', due_on: null })], new Date('2027-01-01')).length, 0, 'no date is never late');
+  assert.equal(dueSoon([debt({ due_on: null })], new Date('2027-01-01')).length, 0);
+  console.log('copilot-core: debts checks passed');
+}
 
 /* ─── A move said out loud (money/spoken.ts) ──────────────────────────────── */
 
@@ -13324,9 +13530,9 @@ async function subheadSuite() {
   assert.equal(sbhSystem({ now, lastCronRun: null, stale: true, broke: 0, failing: 0 }), 'The nightly run has never run');
 
   /* 2. Money: how long the money lasts, which the tab does not say, and who the bank names that you have not. */
-  assert.equal(sbhMoney({ runwayMonths: 3.4, toName: 0 }), '3.4 months of runway');
-  assert.equal(sbhMoney({ runwayMonths: 1, toName: 2 }), '1 month of runway · 2 payers to name');
-  assert.match(sbhMoney({ runwayMonths: null, toName: 0 }), /^No runway yet/);
+  assert.equal(sbhMoney({ lasts: { days: 104, capped: false, cash: 1 }, toName: 0 }), 'Lasts about 3 months');
+  assert.equal(sbhMoney({ lasts: { days: 5, capped: false, cash: 1 }, toName: 2 }), 'Lasts about 5 days · 2 payers to name');
+  assert.match(sbhMoney({ lasts: null, toName: 0 }), /^No runway yet/);
 
   /* 3. What broke, most serious first, each with where it is fixed. A warning row is never a tick. */
   const done = { stale: true, broke: ['nightly_brief: 500'], rows: [{ key: 'sources', label: '8 of 12 sources read', detail: 'r/indiebiz, r/SaaS +2 failed — open Sources to see why', tone: 'warn' as const, target: 'sources' as const }, { key: 'm', label: 'x', detail: 'y', tone: 'done' as const, target: 'matches' as const }] };

@@ -48,6 +48,7 @@ function homeInput(home: HomeData, d: Derived): AskedInput {
     outlook: d.path.verdict ? { title: d.path.verdict.title, line: d.path.verdict.line } : null,
     runway: {
       months: home.metrics.runway_months, cash: fin.cash ?? null, outPerMonth: fin.monthly_burn ?? null, currency: fin.currency ?? null,
+      lasts: home.lasts,
       cashFrom: fin.source?.cash ?? null, outFrom: fin.source?.monthly_burn ?? null,
     },
     talks: home.lab?.talks ?? [],

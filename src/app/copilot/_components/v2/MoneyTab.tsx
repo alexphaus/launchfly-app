@@ -22,8 +22,9 @@
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { BookPayload, EntryDefault } from '@/lib/copilot/money/bookstore';
 import {
-  bookDayLabel, bookMoney, bookRateLine, categoryIcon, parseRepeat, safeLine, safeWhy, shiftMonth, type BookDay, type BookLine, type CalendarCell,
+  bookDayLabel, bookMoney, bookRateLine, categoryIcon, parseRepeat, safeLine, safeWhy, shiftMonth, turnMonth, type BookDay, type BookLine, type CalendarCell,
 } from '@/lib/copilot/money/book';
+import type { OwedLine } from '@/lib/copilot/money/owed';
 import { parseSpoken } from '@/lib/copilot/money/spoken';
 import { get, post } from '../api';
 import type { Actions } from '../shared';
@@ -31,12 +32,13 @@ import type { Arrival } from '../useCopilot';
 import { BOOK_VIEW_KEY, local, readCachedBook, useOutbox, writeCachedBook, type Unsent } from './bookLocal';
 import EntryPad from './EntryPad';
 import { BookGlyph, IconRepeat } from './icons2';
+import { DebtForm, OwedView, PayForm } from './Owed';
 
 /* ─── State ───────────────────────────────────────────────────────────────── */
 
 /** `heard`: the words said to the header's mic, read into the sheet when it has the book's categories (money/spoken.ts). */
-export type BookEntry = ({ kind: 'add'; heard?: string } | { kind: 'edit'; line: BookLine } | { kind: 'balance' }) & { n: number };
-type EntryAsk = { kind: 'add'; heard?: string } | { kind: 'edit'; line: BookLine } | { kind: 'balance' };
+export type BookEntry = ({ kind: 'add'; heard?: string } | { kind: 'edit'; line: BookLine } | { kind: 'balance' } | { kind: 'pay'; debt: OwedLine } | { kind: 'owe'; debt?: OwedLine }) & { n: number };
+type EntryAsk = { kind: 'add'; heard?: string } | { kind: 'edit'; line: BookLine } | { kind: 'balance' } | { kind: 'pay'; debt: OwedLine } | { kind: 'owe'; debt?: OwedLine };
 
 const VIEW_KEY = BOOK_VIEW_KEY;
 const ALT_KEY = 'cp2.book.alt';
@@ -65,7 +67,8 @@ export function useBook(pid: string, say: (m: string) => void, onMoved: () => vo
     if (!at.current.month || at.current.month === b.today.slice(0, 7)) writeCachedBook(pid, at.current.view, b);
   }, [pid]);
 
-  const load = useCallback(async (next: { month?: string | null; view?: string | null } = {}) => {
+  /** False when it could not be read; one overtaken by a later load is not a failure. */
+  const load = useCallback(async (next: { month?: string | null; view?: string | null } = {}): Promise<boolean> => {
     if (!at.current.init) {
       at.current = { ...at.current, view: local.get(VIEW_KEY), init: true };
       // The book as it was last drawn, at once; the fresh one replaces it a moment later.
@@ -79,12 +82,14 @@ export function useBook(pid: string, say: (m: string) => void, onMoved: () => vo
     if (at.current.view) q.set('view', at.current.view);
     try {
       const r = await get<{ book: BookPayload }>(`/money/book?${q}`);
-      if (mine !== seq.current) return;
+      if (mine !== seq.current) return true;
       setBook(r.book);
       setError(null);
+      return true;
     } catch (e) {
-      if (mine !== seq.current) return;
+      if (mine !== seq.current) return true;
       setError(e instanceof Error ? e.message : 'Could not open your book.');
+      return false;
     }
   }, [pid, setBook]);
 
@@ -128,11 +133,22 @@ export function useBook(pid: string, say: (m: string) => void, onMoved: () => vo
   }, [say]);
 
   const setView = useCallback((v: string | null) => { local.set(VIEW_KEY, v); void load({ view: v }); }, [load]);
-  const setMonth = useCallback((m: string) => { void load({ month: m }); }, [load]);
+  /** Another month. One that could not be opened is said, and forgotten: kept, the next move logged would jump to it. */
+  const setMonth = useCallback(async (m: string) => {
+    const was = at.current.month;
+    const ok = await load({ month: m });
+    if (!ok) {
+      if (at.current.month === m) at.current.month = was;
+      say('Could not open that month. Check your connection and try again.');
+    }
+    return ok;
+  }, [load, say]);
+  // You's Money owed row asks for the debts before the tab is drawn: read and cleared as it opens.
+  const owedNext = useRef(false);
   const openEntry = useCallback((e: EntryAsk) => setEntry({ ...e, n: Date.now() }), []);
   const closeEntry = useCallback(() => setEntry(null), []);
   return {
-    book, error, busy, load, write, setView, setMonth, asked: at.current.view, entry, shownEntry: entry ?? lastEntry.current, openEntry, closeEntry,
+    book, error, busy, load, write, setView, setMonth, asked: at.current.view, entry, shownEntry: entry ?? lastEntry.current, openEntry, closeEntry, owedNext,
     outbox, setEntryDefault,
   };
 }
@@ -312,13 +328,22 @@ export function UnsentMoves({ list, sending, onRetry, onRemove }: { list: Unsent
 
 function Started({ b, book, actions, say }: { b: BookPayload; book: Book; actions: Actions; say: (m: string) => void }) {
   const [mode, setModeState] = useState<'list' | 'calendar'>('list');
+  // Beside the other two but not kept as they are: the tab never opens on debts unless asked to.
+  const [owedOn, setOwedOn] = useState(() => book.owedNext.current);
+  useEffect(() => { book.owedNext.current = false; }, [book.owedNext]);
+  // A book kept on the phone from before debts were in it has none to read.
+  const owedReady = !!b.owed?.ready;
+  const owed = owedOn && owedReady;
+  const late = owedReady ? b.owed.lines.filter((l) => l.late > 0).length : 0;
   const [alt, setAltState] = useState<string>(b.main !== b.currency ? b.main : b.currency === 'EUR' ? 'USD' : 'EUR');
   useEffect(() => {
     if (local.get(MODE_KEY) === 'calendar') setModeState('calendar');
     const a = local.get(ALT_KEY);
     if (a && a !== b.currency) setAltState(a);
   }, [b.currency]);
-  const setMode = (m: 'list' | 'calendar') => { setModeState(m); local.set(MODE_KEY, m); };
+  // Held here, not in the calendar: that is drawn anew each month, and turning a page is not changing what it shows.
+  const [show, setShow] = useState<'spent' | 'balance'>('spent');
+  const setMode = (m: 'list' | 'calendar') => { setOwedOn(false); setModeState(m); local.set(MODE_KEY, m); };
   const setAlt = (c: string) => { setAltState(c); local.set(ALT_KEY, c); book.setView(c); };
 
   const m = (n: number) => bookMoney(n, b.view);
@@ -362,20 +387,22 @@ function Started({ b, book, actions, say }: { b: BookPayload; book: Book; action
       {b.missing && <div className="cp-note">{b.missing}</div>}
 
       <div className="cp2-bk-bar">
-        <div className="cp2-bk-month">
-          <button aria-label="Previous month" disabled={b.month <= b.first || book.busy} onClick={() => book.setMonth(shiftMonth(b.month, -1))}>‹</button>
+        {owed ? <div className="cp2-bk-month owed"><b>Owed</b></div> : <div className="cp2-bk-month">
+          <button aria-label="Previous month" disabled={b.month <= b.first || book.busy} onClick={() => void book.setMonth(shiftMonth(b.month, -1))}>‹</button>
           <b>{b.monthLabel}</b>
-          <button aria-label="Next month" disabled={b.month >= b.last || book.busy} onClick={() => book.setMonth(shiftMonth(b.month, 1))}>›</button>
-        </div>
-        <div className="cp2-bk-seg" role="group" aria-label="View">
-          <button className={mode === 'list' ? 'on' : ''} aria-pressed={mode === 'list'} onClick={() => setMode('list')}>List</button>
-          <button className={mode === 'calendar' ? 'on' : ''} aria-pressed={mode === 'calendar'} onClick={() => setMode('calendar')}>Calendar</button>
+          <button aria-label="Next month" disabled={b.month >= b.last || book.busy} onClick={() => void book.setMonth(shiftMonth(b.month, 1))}>›</button>
+        </div>}
+        <div className="cp2-bk-seg sm" role="group" aria-label="View">
+          <button className={!owed && mode === 'list' ? 'on' : ''} aria-pressed={!owed && mode === 'list'} onClick={() => setMode('list')}>List</button>
+          <button className={!owed && mode === 'calendar' ? 'on' : ''} aria-pressed={!owed && mode === 'calendar'} onClick={() => setMode('calendar')}>Calendar</button>
+          {/* The dot is the one thing a debt says from the other views: it is late. */}
+          {owedReady && <button className={owed ? 'on' : ''} aria-pressed={owed} aria-label={late ? `Owed, ${late} overdue` : undefined} onClick={() => setOwedOn(true)}>Owed{late > 0 && <i className="cp2-owed-dot" aria-hidden />}</button>}
         </div>
       </div>
-      <p className="cp2-bk-totals">Spent <b>{m(b.totals.spent)}</b> · Came in <b>{m(b.totals.received)}</b></p>
+      {!owed && <p className="cp2-bk-totals">Spent <b>{m(b.totals.spent)}</b> · Came in <b>{m(b.totals.received)}</b></p>}
 
       <UnsentMoves list={book.outbox.unsent} sending={book.outbox.sending} onRetry={() => void book.outbox.flush()} onRemove={book.outbox.remove} />
-      {mode === 'list' ? (
+      {owed ? <OwedView b={b} book={book} /> : mode === 'list' ? (
         <>
           {b.pending.length > 0 && b.month === b.today.slice(0, 7) && (
             <>
@@ -388,11 +415,13 @@ function Started({ b, book, actions, say }: { b: BookPayload; book: Book; action
             : <div className="cp-empty cp2-bk-empty">Nothing logged in {b.monthLabel}. Tap + to log the first move.</div>}
         </>
       ) : (
-        <Calendar key={b.month} b={b} onTap={onLine} />
+        <MonthSwipe b={b} book={book}>
+          <Calendar key={b.month} b={b} onTap={onLine} show={show} setShow={setShow} />
+        </MonthSwipe>
       )}
 
       {/* A copy that does not depend on this server: every row, as a file on the phone. */}
-      {mode === 'list' && <a className="cp2-bk-export" href="/api/copilot/money/book/export" download>Download everything as CSV</a>}
+      {!owed && mode === 'list' && <a className="cp2-bk-export" href="/api/copilot/money/book/export" download>Download everything as CSV</a>}
       {/* Room to scroll the last line out from under the add button. */}
       <div className="cp2-bk-end" aria-hidden />
       {b.unlabelled > 0 && (
@@ -459,8 +488,112 @@ function compact(n: number): string {
   return `${n < 0 ? '−' : ''}${s.replace('.0', '')}`;
 }
 
-function Calendar({ b, onTap }: { b: BookPayload; onTap: (l: BookLine) => void }) {
-  const [show, setShow] = useState<'spent' | 'balance'>('spent');
+/** Sideways this far and the month turns; less is a thumb that changed its mind. */
+const TURN_PX = 48;
+/** A trackpad glides on after the fingers lift: one turn until it has been still this long. */
+const WHEEL_STILL_MS = 160;
+
+/**
+ * The calendar turned by hand: dragged right (or scrolled left) for the month
+ * before, the other way for the one after. The arrows stay, for a mouse, a
+ * keyboard and a screen reader.
+ *
+ * Touch listeners of our own, not React's: React's are passive, and the first
+ * sideways move has to be taken from the page or it scrolls instead (SwipeTab
+ * has the longer story). Until a drag has shown which way it is going nothing
+ * is taken, so scrolling down through the calendar works as before.
+ */
+function MonthSwipe({ b, book, children }: { b: BookPayload; book: Book; children: ReactNode }) {
+  const box = useRef<HTMLDivElement | null>(null);
+  const [turn, setTurn] = useState<{ dir: -1 | 1; waiting: boolean } | null>(null);
+  const waiting = useRef(false);
+  const go = async (dir: -1 | 1) => {
+    const to = turnMonth(b, dir);
+    if (!to || waiting.current || book.busy) return;
+    waiting.current = true;
+    setTurn({ dir, waiting: true });
+    const ok = await book.setMonth(to);
+    waiting.current = false;
+    setTurn(ok ? { dir, waiting: false } : null);
+  };
+  // The listeners are put on once; they read the month on screen through this.
+  const now = useRef({ go, b });
+  now.current = { go, b };
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    let from: { x: number; y: number } | null = null;
+    let sideways = false;
+    let dx = 0;
+    const rest = () => { from = null; sideways = false; dx = 0; el.style.transform = ''; el.classList.remove('drag'); };
+    const start = (e: TouchEvent) => {
+      rest();
+      if (e.touches.length === 1) from = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    };
+    const move = (e: TouchEvent) => {
+      if (!from) return;
+      if (e.touches.length !== 1) { rest(); return; }
+      dx = e.touches[0].clientX - from.x;
+      const dy = e.touches[0].clientY - from.y;
+      if (!sideways) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+        if (Math.abs(dx) <= Math.abs(dy)) { from = null; return; }
+        sideways = true;
+        el.classList.add('drag');
+      }
+      if (e.cancelable) e.preventDefault();
+      // It gives a little under the thumb, and less where there is no month to turn to.
+      const open = turnMonth(now.current.b, dx > 0 ? -1 : 1);
+      el.style.transform = `translateX(${Math.max(-56, Math.min(56, dx * (open ? 0.4 : 0.12)))}px)`;
+    };
+    const end = () => {
+      const turned = sideways && Math.abs(dx) >= TURN_PX ? (dx > 0 ? -1 : 1) : null;
+      rest();
+      if (turned) void now.current.go(turned);
+    };
+
+    let sum = 0;
+    let spent = false;
+    let still: ReturnType<typeof setTimeout> | undefined;
+    const wheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+      // Kept from the browser, which takes a sideways scroll as Back.
+      e.preventDefault();
+      clearTimeout(still);
+      still = setTimeout(() => { sum = 0; spent = false; }, WHEEL_STILL_MS);
+      if (spent) return;
+      sum += e.deltaX;
+      if (Math.abs(sum) < TURN_PX) return;
+      spent = true;
+      void now.current.go(sum < 0 ? -1 : 1);
+    };
+
+    el.addEventListener('touchstart', start, { passive: true });
+    el.addEventListener('touchmove', move, { passive: false });
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', rest);
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      clearTimeout(still);
+      el.removeEventListener('touchstart', start);
+      el.removeEventListener('touchmove', move);
+      el.removeEventListener('touchend', end);
+      el.removeEventListener('touchcancel', rest);
+      el.removeEventListener('wheel', wheel);
+    };
+  }, []);
+
+  return (
+    <div ref={box} className={`cp2-bk-swipe${turn?.waiting ? ' waiting' : ''}`} aria-busy={turn?.waiting || undefined}>
+      <div key={b.month} className={turn ? `cp2-bk-turn ${turn.dir < 0 ? 'before' : 'after'}` : undefined} onAnimationEnd={() => setTurn((t) => (t?.waiting ? t : null))}>{children}</div>
+    </div>
+  );
+}
+
+function Calendar({ b, onTap, show, setShow }: {
+  b: BookPayload; onTap: (l: BookLine) => void; show: 'spent' | 'balance'; setShow: (s: 'spent' | 'balance') => void;
+}) {
   // This month opens on today, its moves already under the grid: the day you open the calendar for is usually this one.
   const [picked, setPicked] = useState<string | null>(b.month === b.today.slice(0, 7) ? b.today : null);
   const lead = b.calendar.length ? new Date(`${b.calendar[0].on}T00:00:00Z`).getUTCDay() : 0;
@@ -562,6 +695,8 @@ export function BookSheet({ book }: { book: Book }) {
       </div>
     );
   }
+  if (e.kind === 'pay') return <div className="cp-sheet-embed" key={e.n}><PayForm b={b} book={book} debt={e.debt} /></div>;
+  if (e.kind === 'owe') return <div className="cp-sheet-embed" key={e.n}><DebtForm b={b} book={book} debt={e.debt} /></div>;
   const line = e.kind === 'edit' ? e.line : null;
   const upcomingRepeat = !!line?.repeat && line.on > b.today;
   const spoken = e.kind === 'add' && e.heard ? parseSpoken(e.heard, { categories: b.categories, today: b.today }) : null;

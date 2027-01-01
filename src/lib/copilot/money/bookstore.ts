@@ -19,6 +19,7 @@ import { randomUUID } from 'node:crypto';
 import { after } from 'next/server';
 import { getProfile, logEvent } from '../base';
 import { copilotDb, describeDbError, todayIso } from '../db';
+import type { Obligation } from '../obligations';
 import type { BookAnchorRow, Finance, Profile } from '../types';
 import {
   anchorOf, bookCategories, bookView, checkEntry, convertEntry, parseRepeat, repeatValue, repeatsDue, safeToSpend, seriesDay, shiftMonth,
@@ -27,6 +28,8 @@ import {
 import { currencyForZone, dayLabel } from './ledger';
 import { latestRate, mainCurrency, toCode } from './fx';
 import { loadRates } from './fxstore';
+import { OWED_CATEGORY, checkOwed, owedFingerprint, owedOf, owedView, paidOf, statusAfter, type OwedPayment, type OwedView } from './owed';
+import { OWED_COLS, loadAhead, loadPayments } from './owedstore';
 import { MoneyRefusal, bookBalanceNow, isMissingColumn, moneyGoals, refreshFinance } from './store';
 import { displayName, rowKey } from './statement';
 
@@ -70,6 +73,8 @@ export interface BookPayload extends BookView {
   entry: EntryDefault;
   /** Logging in another currency works on this server (20261002 applied). */
   enteredReady: boolean;
+  /** Debts, either way; `ready` is false where they are not set up. */
+  owed: OwedView & { ready: boolean };
 }
 
 export type EntryDefault = { currency: string; rate: { rate: number; day: string } | null } | null;
@@ -120,6 +125,7 @@ function bookRowOf(r: Record<string, unknown>, files: Map<string, string>): Book
     book: /^(book|repeat):/.test(String(r.fingerprint ?? '')),
     source: typeof r.import_id === 'string' ? files.get(r.import_id) ?? null : null,
     entered: enteredAmount != null && Number.isFinite(enteredAmount) && enteredCurrency ? { amount: enteredAmount, currency: enteredCurrency } : null,
+    owed: !!owedOf(r.fingerprint as string | null),
   };
 }
 
@@ -213,7 +219,7 @@ export async function loadBook(profileId: string, opts: { month?: string | null;
     ready: false, notReady: why, started: !!anchor, suggest: { currency: anchor?.currency ?? 'USD', balance: null }, today, main: anchor?.currency ?? 'USD',
     currency: anchor?.currency ?? 'USD', view: anchor?.currency ?? 'USD', balance: null, month, monthLabel: month, first: month, last: month,
     totals: { spent: 0, received: 0 }, days: [], calendar: [], pending: [], categories: { out: [], in: [] }, missing: null, unlabelled: 0,
-    entry: null, enteredReady: false, safe: null, safeShown: null,
+    entry: null, enteredReady: false, safe: null, safeShown: null, owed: { ready: false, lines: [], out: 0, in: 0 },
   });
 
   // Everything the screen needs, read at once. These ran one after another —
@@ -224,7 +230,8 @@ export async function loadBook(profileId: string, opts: { month?: string | null;
     ? { from: anchor.currency, to: asked, start: `${month}-01` < today ? `${month}-01` : today, end: today }
     : null;
   const readBalance = () => (anchor ? bookBalanceNow(profileId, profile.finance, today) : Promise.resolve(null));
-  let [repeats, read, goals, files, balanceNow, viewFx, rate] = await Promise.all([
+  const readAhead = () => (anchor ? loadAhead(profileId, profile.finance, anchor.currency, today) : Promise.resolve(null));
+  let [repeats, read, goals, files, balanceNow, viewFx, rate, ahead] = await Promise.all([
     materializeRepeats(profileId, today),
     readRows(profileId, since),
     moneyGoals(profileId),
@@ -232,9 +239,10 @@ export async function loadBook(profileId: string, opts: { month?: string | null;
     readBalance(),
     viewNeed ? loadRates([viewNeed], today) : Promise.resolve(null),
     anchor?.entry ? entryRate(anchor.entry, anchor.currency, today) : Promise.resolve(null),
+    readAhead(),
   ]);
   // A repeat just written was not there when the rows were read beside it: read again.
-  if (repeats.written > 0) [read, balanceNow] = await Promise.all([readRows(profileId, since), readBalance()]);
+  if (repeats.written > 0) [read, balanceNow, ahead] = await Promise.all([readRows(profileId, since), readBalance(), readAhead()]);
   if (read.error) {
     if (isMissingColumn(read.error)) return empty(NOT_SET_UP);
     if (missingTable(read.error)) return empty('Statements are not set up on this server yet: apply supabase/migrations/20260929_copilot_money.sql.');
@@ -246,8 +254,10 @@ export async function loadBook(profileId: string, opts: { month?: string | null;
   const currency = anchor?.currency ?? suggestCurrency(profile, rows, main);
   const view = bookView({
     rows, anchor, currency, view: asked ?? currency, today, month,
-    fx: viewFx?.table ?? { pairs: new Map() }, fxMissing: viewFx?.missing[currency] ?? null, balanceNow,
+    fx: viewFx?.table ?? { pairs: new Map() }, fxMissing: viewFx?.missing[currency] ?? null, balanceNow, ahead,
   });
+  const debtCodes = [...new Set((ahead?.owed ?? []).map((o) => toCode(o.currency) ?? main))].filter((c) => c !== view.view);
+  const owedFx = view.view === currency ? ahead?.fx : (await loadRates(debtCodes.map((from) => ({ from, to: view.view, start: shiftDay(today, -7), end: today })), today)).table;
 
   // Cash already typed on the Runway sheet in the book's currency, offered as the balance to start from.
   const typed = profile.finance?.typed_in?.cash;
@@ -265,6 +275,7 @@ export async function loadBook(profileId: string, opts: { month?: string | null;
     main,
     entry: anchor?.entry ? { currency: anchor.entry, rate } : null,
     enteredReady: read.entered,
+    owed: { ready: !!ahead?.owedReady, ...owedView(ahead?.owed ?? [], { main, view: view.view, fx: owedFx ?? { pairs: new Map() }, today }) },
   };
 }
 
@@ -272,26 +283,14 @@ export async function loadBook(profileId: string, opts: { month?: string | null;
 
 /**
  * The balance now and what is safe to spend today, for the pages that draw no
- * list. The rows safe-to-spend reads are today's and the pending ones, so it
- * asks for those and no more — the book's two years are the list's business.
+ * list: the same bills and debts the tab counts, read at once.
  */
 export async function balanceAndSafe(profileId: string, finance: Finance | null | undefined, today: string): Promise<{ balance: number | null; safe: SafeToSpend | null }> {
   const anchor = anchorOf(finance);
   if (!anchor) return { balance: null, safe: null };
-  const [balance, ahead] = await Promise.all([
-    bookBalanceNow(profileId, finance, today),
-    copilotDb().from('copilot_transactions').select('posted_on, amount, currency, repeat, description, created_at, fingerprint')
-      .eq('profile_id', profileId).gte('posted_on', today).order('posted_on', { ascending: true }).limit(1000),
-  ]);
+  const [balance, ahead] = await Promise.all([bookBalanceNow(profileId, finance, today), loadAhead(profileId, finance, anchor.currency, today)]);
   if (balance == null) return { balance: null, safe: null };
-  // Before 20261001 nothing can repeat or be pending: the balance stands, and there is nothing promised to read.
-  if (ahead.error && !isMissingColumn(ahead.error)) throw new Error(describeDbError(ahead.error, 'Could not read what is coming up.'));
-  const rows = ((ahead.error ? [] : ahead.data ?? []) as unknown as Array<Record<string, unknown>>).map((r) => ({
-    on: String(r.posted_on).slice(0, 10), amount: Number(r.amount), currency: (r.currency as string | null) ?? null,
-    repeat: (r.repeat as string | null) ?? null, description: String(r.description ?? ''), createdAt: String(r.created_at ?? ''),
-    book: /^(book|repeat):/.test(String(r.fingerprint ?? '')),
-  }));
-  return { balance, safe: safeToSpend({ anchor, balance, rows, today }) };
+  return { balance, safe: safeToSpend({ anchor, balance, rows: ahead.txs, bills: ahead.due, undated: ahead.undated, today }) };
 }
 
 export interface LogScreenData {
@@ -314,7 +313,7 @@ export interface LogScreenData {
 /**
  * What the shortcut's own page needs to draw the keypad, and nothing else: the
  * app's whole home is fifty reads the keypad does not use. One read for the
- * profile, then three at once.
+ * profile, then the rest at once.
  */
 export async function loadLogScreen(profileId: string): Promise<LogScreenData | null> {
   const profile = await getProfile(profileId);
@@ -326,7 +325,7 @@ export async function loadLogScreen(profileId: string): Promise<LogScreenData | 
   // The categories, read with 20261002's column so the pad knows whether a move
   // in another currency can be kept — and without it, when it is not there.
   const categories = (cols: string) => copilotDb().from('copilot_transactions').select(cols).eq('profile_id', profileId)
-    .not('category', 'is', null).order('posted_on', { ascending: false }).limit(600);
+    .not('category', 'is', null).not('fingerprint', 'like', 'book:%:owed:%').order('posted_on', { ascending: false }).limit(600);
   let [cats, snap, rate] = await Promise.all([
     categories(enteredKnownMissing() ? 'category, amount' : 'category, amount, entered_currency'),
     balanceAndSafe(profileId, profile.finance, today),
@@ -483,7 +482,10 @@ async function stopSeries(profileId: string, series: string, today: string): Pro
 
 export async function editEntry(profileId: string, id: string, body: Record<string, unknown>): Promise<void> {
   const { anchor, today } = await bookOf(profileId);
-  const [row, cols] = await Promise.all([loggedRow(profileId, id), movedColumns(entryOf(body, today), anchor, body.currency, today)]);
+  const row = await loggedRow(profileId, id);
+  const debt = owedOf(row.fingerprint);
+  const payments = debt ? await checkPayment(profileId, debt, body, today) : null;
+  const cols = await movedColumns(entryOf(body, today), anchor, body.currency, today);
   const series = seriesOf(row.fingerprint);
   // Turning a repeat off stops the whole series, not this one row: otherwise
   // the next one it already wrote would carry on repeating by itself.
@@ -498,6 +500,7 @@ export async function editEntry(profileId: string, id: string, body: Record<stri
   }
   if (error) throw isMissingColumn(error) && cols.entered_currency ? new MoneyRefusal(noEntered(anchor.currency)) : new Error(describeDbError(error, 'Could not save that.'));
   await namePayee(profileId, cols.counterparty_key);
+  if (debt && payments) await settleOwed(profileId, debt, payments);
   if (cols.repeat) {
     const r = await materializeRepeats(profileId, today);
     if (r.error) throw new Error(`Saved, but its next repeat could not be written: ${r.error}`);
@@ -516,8 +519,11 @@ export async function deleteEntry(profileId: string, id: string): Promise<{ stop
   const series = seriesOf(row.fingerprint);
   const stops = !!series && row.posted_on > today && !!row.repeat;
   if (stops) await stopSeries(profileId, series!, today);
+  const debt = owedOf(row.fingerprint);
+  const payments = debt ? await loadPayments(profileId, debt) : null;
   const { error } = await copilotDb().from('copilot_transactions').delete().eq('profile_id', profileId).eq('id', id);
   if (error) throw new Error(describeDbError(error, 'Could not delete that.'));
+  if (debt && payments) await settleOwed(profileId, debt, payments);
   settleLater(profileId);
   return { stopped: stops };
 }
@@ -568,6 +574,110 @@ export async function setEntryCurrency(profileId: string, raw: unknown): Promise
   if (error) throw new Error(describeDbError(error, 'Could not save that.'));
   if (!data?.length) throw new MoneyRefusal('Your balance was changed just now. Try that again.');
   return code === anchor.currency ? null : { currency: code, rate: await entryRate(code, anchor.currency, today) };
+}
+
+/* ─── Debts ───────────────────────────────────────────────────────────────── */
+
+const NO_UNDATED = 'A debt with no date needs a small database update first: supabase/migrations/20270101_copilot_owed_undated.sql. Pick a date for now.';
+
+async function owedRow(profileId: string, id: unknown): Promise<Obligation | null> {
+  if (typeof id !== 'string' || !UUID.test(id)) return null;
+  const { data, error } = await copilotDb().from('copilot_obligations').select(OWED_COLS).eq('profile_id', profileId).eq('id', id).maybeSingle();
+  if (error) throw new Error(describeDbError(error, 'Could not read that debt.'));
+  return data ? { ...(data as unknown as Obligation), amount: Number((data as { amount: unknown }).amount) } : null;
+}
+
+/** A debt closed by the payment that finished it, or open again when that payment was corrected. */
+async function settleOwed(profileId: string, id: string, was: OwedPayment[]): Promise<void> {
+  const [debt, now] = await Promise.all([owedRow(profileId, id), loadPayments(profileId, id)]);
+  if (!debt) return;
+  const status = statusAfter(debt, paidOf(debt, was), paidOf(debt, now));
+  if (!status) return;
+  const { error } = await copilotDb().from('copilot_obligations')
+    .update({ status, settled_at: status === 'settled' ? new Date().toISOString() : null }).eq('profile_id', profileId).eq('id', id);
+  if (error) throw new Error(describeDbError(error, `Saved, but the debt could not be ${status === 'open' ? 'opened again' : 'closed'}.`));
+}
+
+/** A payment corrected in the list stays a payment on its debt. Returns the payments as they were. */
+async function checkPayment(profileId: string, id: string, body: Record<string, unknown>, today: string): Promise<OwedPayment[]> {
+  const [debt, was] = await Promise.all([owedRow(profileId, id), loadPayments(profileId, id)]);
+  if (!debt) return was;
+  if (body.repeat) throw new MoneyRefusal('A payment on a debt cannot repeat. Log each one from the debt.');
+  if (body.kind !== debt.direction) throw new MoneyRefusal(debt.direction === 'out' ? 'This is a payment on money you owe: it can only be money out.' : 'This is money owed to you, paid back: it can only be money in.');
+  if (typeof body.on === 'string' && body.on > today) throw new MoneyRefusal('Pick the day it was paid, today or before.');
+  const code = toCode(debt.currency);
+  if (code && toCode(typeof body.currency === 'string' ? body.currency : null) !== code) throw new MoneyRefusal(`This debt is in ${code}: keep its payments in ${code}.`);
+  return was;
+}
+
+/** A debt written down, or corrected (`id`). `new` is the phone's id for a new one, so a retry is one debt. */
+export async function saveOwed(profileId: string, body: Record<string, unknown>): Promise<void> {
+  let o: ReturnType<typeof checkOwed>;
+  try { o = checkOwed(body); } catch (e) { throw new MoneyRefusal(e instanceof Error ? e.message : 'That is not a debt the book can take.'); }
+  const db = copilotDb();
+  let error: DbError;
+  if (body.id) {
+    const was = await owedRow(profileId, body.id);
+    if (!was || was.status !== 'open') throw new MoneyRefusal('That debt is not open any more.');
+    const paid = paidOf(was, await loadPayments(profileId, was.id));
+    if (paid > 0) {
+      if (o.direction !== was.direction || o.currency !== toCode(was.currency)) throw new MoneyRefusal('Some of it is already paid, so only its name, amount, date and note can change.');
+      if (o.amount <= paid) throw new MoneyRefusal(`${paid.toLocaleString('en-US')} of it is already paid: the whole debt has to be more than that.`);
+    }
+    ({ error } = await db.from('copilot_obligations').update(o).eq('profile_id', profileId).eq('id', was.id));
+  } else {
+    const id = typeof body.new === 'string' && UUID.test(body.new) ? body.new.toLowerCase() : randomUUID();
+    ({ error } = await db.from('copilot_obligations').upsert({ id, profile_id: profileId, ...o }, { onConflict: 'id', ignoreDuplicates: true }));
+    if (!error) await logEvent(profileId, 'obligation_added', { direction: o.direction, amount: o.amount });
+  }
+  // 23502: the column still has to have a date.
+  if (error?.code === '23502' && !o.due_on) throw new MoneyRefusal(NO_UNDATED);
+  if (error) throw new Error(describeDbError(error, 'Could not save that debt.'));
+}
+
+/**
+ * A payment on a debt, whole or part: a move in the book, in the debt's own
+ * currency, that names it. The balance, the list and what is left all follow
+ * from that one row. `new` is the phone's id for it, so a retry is one payment.
+ */
+export async function payOwed(profileId: string, body: Record<string, unknown>): Promise<void> {
+  const { profile, anchor, today } = await bookOf(profileId);
+  const debt = await owedRow(profileId, body.id);
+  if (!debt) throw new MoneyRefusal('That debt is not in your book any more.');
+  const move = typeof body.new === 'string' && UUID.test(body.new) ? body.new.toLowerCase() : randomUUID();
+  const was = await loadPayments(profileId, debt.id);
+  // Sent before, and the answer lost: it is in. Only the closing may be left to do.
+  if (was.some((p) => p.move === move)) return settleOwed(profileId, debt.id, was);
+  if (debt.status !== 'open' || paidOf(debt, was) >= debt.amount) throw new MoneyRefusal('That debt is already closed.');
+  let code = toCode(debt.currency);
+  if (!code) {
+    // Written down before debts named their currency: it is in the main one, and is kept as that from its first payment on.
+    code = mainCurrency(profile.finance, await moneyGoals(profileId));
+    const { error } = await copilotDb().from('copilot_obligations').update({ currency: code }).eq('profile_id', profileId).eq('id', debt.id);
+    if (error) throw new Error(describeDbError(error, 'Could not save which currency that debt is in.'));
+  }
+  const e = entryOf({ kind: debt.direction, amount: body.amount, on: body.on, category: OWED_CATEGORY[debt.direction], note: debt.counterparty }, today);
+  if (e.on > today) throw new MoneyRefusal('Pick the day it was paid, today or before.');
+  const [account, cols] = await Promise.all([bookAccount(profileId, anchor.currency), movedColumns(e, anchor, code, today)]);
+  const { error } = await copilotDb().from('copilot_transactions').upsert({
+    profile_id: profileId, account_id: account, import_id: null, fingerprint: owedFingerprint(move, debt.id), balance_after: null, ...cols,
+  }, { onConflict: 'profile_id,fingerprint', ignoreDuplicates: true });
+  if (error) throw isMissingColumn(error) ? new MoneyRefusal(cols.entered_currency ? noEntered(anchor.currency) : NOT_SET_UP) : new Error(describeDbError(error, 'Could not save that payment.'));
+  await Promise.all([
+    namePayee(profileId, cols.counterparty_key),
+    logEvent(profileId, 'obligation_paid', { direction: debt.direction, amount: Math.abs(e.amount), currency: code }),
+    settleOwed(profileId, debt.id, was),
+  ]);
+  settleLater(profileId);
+}
+
+/** A debt closed without a payment here, or taken out altogether. Payments already logged stay: that money moved. */
+export async function closeOwed(profileId: string, id: unknown, how: 'settled' | 'remove'): Promise<void> {
+  const debt = await owedRow(profileId, id);
+  if (!debt) throw new MoneyRefusal('That debt is not in your book any more.');
+  const t = copilotDb().from('copilot_obligations');
+  const { error } = await (how === 'remove' ? t.delete() : t.update({ status: 'settled', settled_at: new Date().toISOString() })).eq('profile_id', profileId).eq('id', debt.id);
+  if (error) throw new Error(describeDbError(error, 'Could not save that.'));
 }
 
 /* ─── A copy to keep ──────────────────────────────────────────────────────── */

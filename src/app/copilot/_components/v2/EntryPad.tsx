@@ -163,10 +163,12 @@ export default function EntryPad(p: EntryPadProps) {
           </div>
         </div>
       )}
-      <div className="cp2-bk-seg wide" role="group" aria-label="Money in or out">
+      {/* A payment on a debt stays one: money the same way, and never repeating. */}
+      {line?.owed && <p className="cp-help">{kind === 'out' ? 'A payment on a debt. Changing it changes what you still owe.' : 'Money owed to you, paid back. Changing it changes what they still owe.'}</p>}
+      {!line?.owed && <div className="cp2-bk-seg wide" role="group" aria-label="Money in or out">
         <button className={kind === 'out' ? 'on' : ''} aria-pressed={kind === 'out'} onClick={() => { setKind('out'); setCategory(null); }}>Spent</button>
         <button className={kind === 'in' ? 'on' : ''} aria-pressed={kind === 'in'} onClick={() => { setKind('in'); setCategory(null); }}>Came in</button>
-      </div>
+      </div>}
 
       <div className="cp2-pad-amount">
         {/* The mark is the picker: a select laid over it, so the phone's own list opens on a tap. */}
@@ -212,12 +214,12 @@ export default function EntryPad(p: EntryPadProps) {
       </div>
       {on > p.today && <p className="cp-help">Pending until {bookDayLabel(on, p.today)}: in the list, not in the balance, until then.</p>}
 
-      <div className="cp-label cp2-pad-label">Repeats</div>
-      <div className="cp-chips cp2-pad-chips">
+      {!line?.owed && <div className="cp-label cp2-pad-label">Repeats</div>}
+      {!line?.owed && <div className="cp-chips cp2-pad-chips">
         <button className={`cp-fchip cp2-pad-chip${!repeat ? ' active' : ''}`} aria-pressed={!repeat} onClick={() => setRepeat(null)}>Once</button>
         <button className={`cp-fchip cp2-pad-chip${repeat === 'week' ? ' active' : ''}`} aria-pressed={repeat === 'week'} onClick={() => setRepeat('week')}>Weekly</button>
         <button className={`cp-fchip cp2-pad-chip${repeat === 'month' ? ' active' : ''}`} aria-pressed={repeat === 'month'} onClick={() => setRepeat('month')}>Monthly</button>
-      </div>
+      </div>}
       {repeat && !line?.repeat && <p className="cp-help">The next one is written ahead, as pending, and counts on its day.</p>}
       {line?.repeat && !repeat && <p className="cp-help">Saving stops the repeat: the upcoming ones go, the past ones stay.</p>}
 

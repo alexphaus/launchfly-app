@@ -18,6 +18,7 @@
 // Pure: no DB, no network. copilot-core.test.ts holds it.
 
 import type { Finance } from '../types';
+import type { BillDue } from './bills';
 import { FX_SOURCE, currencyMark, latestRate, rateOn, toCode, type FxTable } from './fx';
 
 /** The balance the person said, in the book's currency, and when. */
@@ -64,6 +65,8 @@ export interface BookRow {
    * kept — so the balance never moves when a rate does.
    */
   entered?: { amount: number; currency: string } | null;
+  /** A payment on a debt (owed.ts). */
+  owed?: boolean;
 }
 
 /* ─── Repeats ─────────────────────────────────────────────────────────────── */
@@ -162,8 +165,12 @@ export interface SafeToSpend {
   /** Today's share before anything was spent. Zero when the balance is already spoken for. */
   perDay: number;
   days: number;
-  /** Money already promised inside the stretch: the pending moves you logged, repeats carried forward. */
+  /** Every bill and debt due inside the stretch (bills.ts). */
   committed: number;
+  /** What those are, by name, soonest first. */
+  names: string[];
+  /** Owed with no date, so in no figure: said when asked. */
+  undated: number;
   /** Spent today in the book, before this figure. */
   spentToday: number;
   /** The balance spoken for by what is coming up: nothing is safe to spend. */
@@ -175,8 +182,10 @@ export interface SafeToSpend {
 /**
  * What the balance allows today: what is in the book, less what you have
  * already promised for the next thirty days, spread evenly, less what today has
- * taken. Worked out from rows you made and nothing else — no forecast of income
- * or of what you will spend, which is why it is a share and not a prediction.
+ * taken. No forecast of income or of what you will spend, which is why it is a
+ * share and not a prediction. What is promised is the list how long the money
+ * lasts is worked out from (bills.ts): moves logged ahead, repeats, bills found
+ * in your rows and debts.
  *
  * Only money going out is promised. A pending "came in" is left out on purpose:
  * a payment that has not landed is the cheapest thing to be wrong about, and a
@@ -188,31 +197,18 @@ export function safeToSpend(input: {
   anchor: BookAnchor;
   /** The book's balance now (bookBalance). */
   balance: number;
-  rows: ReadonlyArray<{ on: string; amount: number; currency: string | null; repeat?: string | null; description?: string; createdAt?: string; book?: boolean }>;
+  rows: ReadonlyArray<{ on: string; amount: number; currency: string | null; createdAt?: string; book?: boolean; owed?: boolean }>;
+  /** What is due, in the book's currency (bills.ts billsDue). */
+  bills: ReadonlyArray<BillDue>;
+  undated?: number;
   today: string;
 }): SafeToSpend {
   const { anchor, balance, today } = input;
   const last = shift(today, SAFE_DAYS - 1);
-  const mine = input.rows.filter((r) => toCode(r.currency) === anchor.currency);
-
-  // Every promised move inside the stretch, once: a pending row, and the
-  // occurrences of its repeat after it. Keyed, because the nightly pass and a
-  // load can both have written the same one.
-  const promised = new Map<string, number>();
-  const promise = (on: string, amount: number, label: string) => {
-    if (amount >= 0 || on <= today || on > last) return;
-    const key = `${on}|${amount}|${label}`;
-    if (!promised.has(key)) promised.set(key, -amount);
-  };
-  for (const r of mine) {
-    if (r.on <= today) continue;
-    promise(r.on, r.amount, r.description ?? '');
-    const rule = parseRepeat(r.repeat);
-    if (!rule) continue;
-    for (let on = nextRepeat(rule, r.on); on <= last; on = nextRepeat(rule, on)) promise(on, r.amount, r.description ?? '');
-  }
-  const committed = round2([...promised.values()].reduce((a, b) => a + b, 0));
-  const spentToday = round2(mine.filter((r) => r.on === today && r.amount < 0 && movesBalance(anchor, r, today)).reduce((a, r) => a - r.amount, 0));
+  const due = input.bills.filter((b) => b.on > today && b.on <= last);
+  const committed = round2(due.reduce((a, b) => a + b.amount, 0));
+  // A debt paid today was set aside before it was paid: it is not today's spending.
+  const spentToday = round2(input.rows.filter((r) => r.on === today && r.amount < 0 && !r.owed && movesBalance(anchor, r, today)).reduce((a, r) => a - r.amount, 0));
 
   // The balance already has today's spending out of it: put it back, so that
   // the share does not shrink with every coffee — what shrinks is what is left.
@@ -220,7 +216,7 @@ export function safeToSpend(input: {
   const broke = pool <= 0;
   const perDay = broke ? 0 : Math.floor(pool / SAFE_DAYS);
   const left = broke ? -Math.ceil(spentToday) : Math.floor(pool / SAFE_DAYS - spentToday);
-  return { left, perDay, days: SAFE_DAYS, committed, spentToday, broke, pool: round2(pool) };
+  return { left, perDay, days: SAFE_DAYS, committed, names: [...new Set(due.map((b) => b.name))], undated: round2(input.undated ?? 0), spentToday, broke, pool: round2(pool) };
 }
 
 /**
@@ -258,11 +254,15 @@ export function safeAfterLine(a: { left: number; broke: boolean }, currency: str
 export function safeWhy(s: SafeToSpend, balance: number, currency: string): string {
   const m = (n: number) => bookMoney(n, currency);
   const parts = [`${m(balance)} in your book`];
-  if (s.committed > 0) parts.push(`${m(s.committed)} coming up`);
+  // A figure kept on the phone from before it said which.
+  const names = s.names ?? [];
+  const more = names.length - 3;
+  if (s.committed > 0) parts.push(`${m(s.committed)} coming up${names.length ? ` (${names.slice(0, 3).join(', ')}${more > 0 ? ` and ${more} more` : ''})` : ''}`);
+  const undated = s.undated > 0 ? ` ${m(s.undated)} you owe has no date, so it is not counted.` : '';
   const spent = s.spentToday > 0 ? `; ${m(s.spentToday)} spent today` : '';
   return s.broke
-    ? `${parts.join(', less ')} leaves nothing to spread.`
-    : `${parts.join(', less ')}, over ${s.days} days is ${m(s.perDay)} a day${spent}. Money that has not arrived is not counted.`;
+    ? `${parts.join(', less ')} leaves nothing to spread.${undated}`
+    : `${parts.join(', less ')}, over ${s.days} days is ${m(s.perDay)} a day${spent}.${undated} Money that has not arrived is not counted.`;
 }
 
 /* ─── The screen ──────────────────────────────────────────────────────────── */
@@ -286,6 +286,8 @@ export interface BookLine {
   icon: BookIcon;
   /** Typed in another currency than the book's (BookRow.entered). */
   entered: { amount: number; currency: string } | null;
+  /** A payment on a debt: it cannot repeat, or be turned into money the other way. */
+  owed: boolean;
 }
 
 export interface BookDay {
@@ -358,6 +360,12 @@ export function shiftMonth(month: string, n: number): string {
   return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
+/** The month a swipe of the calendar lands on, or null at either end of the book: the same ends the arrows stop at. */
+export function turnMonth(v: Pick<BookView, 'month' | 'first' | 'last'>, dir: -1 | 1): string | null {
+  const to = shiftMonth(v.month, dir);
+  return to < v.first || to > v.last ? null : to;
+}
+
 /** Categories the picker offers before anything is logged: the ones a cash budget uses most. */
 export const DEFAULT_CATEGORIES = {
   out: ['Groceries', 'Dining Out', 'Coffee', 'Transportation', 'Utilities', 'Housing', 'Self-care', 'Purchases'],
@@ -393,6 +401,8 @@ export function bookView(input: {
    * book kept longer than `rows` reach. Absent, it is counted from `rows`.
    */
   balanceNow?: number | null;
+  /** What is due in the days safe-to-spend covers, and owed with no date (owedstore.ts loadAhead). */
+  ahead?: { due: ReadonlyArray<BillDue>; undated: number } | null;
 }): BookView {
   const { currency, today, month } = input;
   const rows = input.rows.filter((r) => toCode(r.currency) === currency);
@@ -431,13 +441,13 @@ export function bookView(input: {
       shown: entered && entered.currency === view ? entered.amount : shown(r.amount, r.on),
       book: r.book, repeat: r.repeat,
       category: r.category, note: r.note, source: r.book ? null : r.source,
-      icon: categoryIcon(r.category, `${r.note ?? ''} ${r.description}`, r.amount), entered,
+      icon: categoryIcon(r.category, `${r.note ?? ''} ${r.description}`, r.amount), entered, owed: !!r.owed,
     };
   };
 
   const balanceNow = input.anchor && input.anchor.currency === currency ? input.balanceNow ?? bookBalance(input.anchor, rows, today) : null;
   const rate = view === currency ? null : latestRate(input.fx, currency, view);
-  const safe = input.anchor && balanceNow != null ? safeToSpend({ anchor: input.anchor, balance: balanceNow, rows, today }) : null;
+  const safe = input.anchor && balanceNow != null ? safeToSpend({ anchor: input.anchor, balance: balanceNow, rows, bills: input.ahead?.due ?? [], undated: input.ahead?.undated, today }) : null;
   const safeShown = safe ? (rate ? Math.floor(safe.left * rate.rate) : safe.left) : null;
   const balance = balanceNow == null ? null : {
     amount: balanceNow,
@@ -490,7 +500,7 @@ export function bookView(input: {
     totals: { spent: round2(days.reduce((s, d) => s + d.spent, 0)), received: round2(days.reduce((s, d) => s + d.received, 0)) },
     days, calendar,
     pending: pendingRows.slice(0, 20).map(line),
-    categories: bookCategories(rows),
+    categories: bookCategories(rows.filter((r) => !r.owed)),
     missing, unlabelled, safe, safeShown,
   };
 }

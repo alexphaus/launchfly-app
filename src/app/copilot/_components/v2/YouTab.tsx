@@ -23,6 +23,7 @@ import { money } from '../format';
 import { creditedGoalId, goalCard } from '@/lib/copilot/goalcard';
 import { currencyMark, dayLabel, recentLabel } from '@/lib/copilot/money/ledger';
 import { mainCurrency } from '@/lib/copilot/money/fx';
+import { lastsShort } from '@/lib/copilot/money/lasts';
 import { sensorViews } from '@/lib/copilot/sensors';
 import { signalLine } from '@/lib/copilot/signal';
 import type { Actions } from '../shared';
@@ -30,14 +31,14 @@ import { useShell } from '../shell';
 import type { Derived } from './derive';
 import { IconAlert, IconCheck, IconChevron, PathGlyph } from './icons2';
 
-export default function YouTab({ home, d, actions, openMatches, briefing }: { home: HomeData; d: Derived; actions: Actions; openMatches: (s: MatchStage) => void; briefing: boolean }) {
+export default function YouTab({ home, d, actions, openMatches, openOwed, briefing }: { home: HomeData; d: Derived; actions: Actions; openMatches: (s: MatchStage) => void; openOwed: () => void; briefing: boolean }) {
   return (
     <>
       <Numbers home={home} d={d} actions={actions} />
       <Week home={home} d={d} actions={actions} openMatches={openMatches} />
       <Goals home={home} actions={actions} />
       <Tell home={home} actions={actions} briefing={briefing} />
-      <Records home={home} d={d} actions={actions} />
+      <Records home={home} d={d} actions={actions} openOwed={openOwed} />
       <Settings home={home} d={d} actions={actions} />
     </>
   );
@@ -126,7 +127,7 @@ function Numbers({ home, d, actions }: { home: HomeData; d: Derived; actions: Ac
 
       <button className="cp2-tile" onClick={() => actions.openSheet({ kind: 'finance' })}>
         <span className="l">Runway</span>
-        <span className="v">{m.runway_months != null ? `${m.runway_months} mo` : burnOnly ? 'Add cash' : 'Set it'}</span>
+        <span className="v">{home.lasts ? lastsShort(home.lasts) : m.runway_months != null ? `${m.runway_months} mo` : burnOnly ? 'Add cash' : 'Set it'}</span>
         <span className="s">
           {/* The rows gave the burn and no balance (a budget export prints none): the one number left to type. */}
           {burnOnly ? `${money(fin?.monthly_burn ?? 0, runCur)}/mo spent · type your cash`
@@ -368,7 +369,7 @@ function Goals({ home, actions }: { home: HomeData; actions: Actions }) {
  * A new kind of record is a row in SENSORS and its sheet; this renders whatever
  * is there, and never a row for one that has no sheet yet.
  */
-function Records({ home, d, actions }: { home: HomeData; d: Derived; actions: Actions }) {
+function Records({ home, d, actions, openOwed }: { home: HomeData; d: Derived; actions: Actions; openOwed: () => void }) {
   const m = home.money;
   const views = sensorViews({
     bank: m ? {
@@ -395,7 +396,7 @@ function Records({ home, d, actions }: { home: HomeData; d: Derived; actions: Ac
       <div className="cp-section"><span className="lead">Records</span></div>
       <div className="cp-list cp2-rows">
         {views.map((v) => (
-          <button key={v.key} className="cp2-row" onClick={() => actions.openSheet({ kind: v.sheet })}>
+          <button key={v.key} className="cp2-row" onClick={() => (v.key === 'owed' ? openOwed() : actions.openSheet({ kind: v.sheet }))}>
             <span className="cp2-row-main">
               <span className="t">{v.label}</span>
               <span className="s cp2-clamp1">{v.line}</span>

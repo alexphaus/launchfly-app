@@ -341,9 +341,9 @@ running ("looking for more") after it, since the deck covers the banner.
 systemLine`: "Last run 16h ago · 4 sources failing", "Nothing ran overnight ·
 last run 3d ago") — the pulse of what runs without you, and where a failure is
 said now that Decide has no banner. **Money**: how long the money lasts and the
-payers the bank names that you have not (`today.ts moneyLine`: "3.4 months of
-runway · 2 payers to name") — the tab shows the balance and what is safe today,
-not runway. **You**: none. Decide's badge and its pile read one list
+payers the bank names that you have not (`today.ts moneyLine`: "Lasts about 5
+days · 2 payers to name"), opening the Runway sheet where it is worked out — the
+tab shows the balance and what is safe today, not that. **You**: none. Decide's badge and its pile read one list
 (`d.decide`), so the count on the nav and the cards under it cannot disagree
 either.
 
@@ -2116,6 +2116,29 @@ the nightly pass before it settles runway. Deleting an upcoming repeat stops the
 series — otherwise the row before it writes it back on the next open — and so
 does turning repeat off on any of its rows; what already happened stays.
 
+**Debts** (`money/owed.ts`, `money/owedstore.ts`, `v2/Owed.tsx`). What is owed
+either way is the tab's third view, beside List and Calendar; it was a sheet
+behind You. The view is not remembered, so the tab opens on the moves, and a dot
+on it says a debt is overdue. Safe-to-spend counts debts whichever view is up. The rows are `copilot_obligations`, as
+before. **A payment is a logged move** whose fingerprint names the debt
+(`book:<move>:owed:<debt>`): it moves the balance and is in the list like any
+other. What is left is the debt less those rows, added up on every read and
+stored nowhere, so a payment corrected or deleted in the list corrects the debt.
+`loadObligations` answers at what is left, so the brief, the forecast and the
+cards on Decide follow. The last payment closes a debt; correcting that payment
+opens it again; one the person closed stays closed. A payment is in the debt's
+own currency, never repeats, never lies ahead of today, is no habit and no
+rhythm, and is not today's spending in safe-to-spend, which had set it aside. A
+debt may have no date (20270101): listed and totalled, in no forecast, and said
+beside both figures. Money owed to you counts for nothing until it is paid.
+
+**One list of what is due** (`money/bills.ts`): moves logged ahead, repeats,
+bills found in the rows, and debts, each once. Safe-to-spend and how long the
+money lasts both read it. Safe-to-spend had its own, of logged rows alone, and
+called the rent safe to spend under a heading that had already taken it off. An
+overdue debt is due tomorrow however late it is; a debt matches a bill only
+under the same name.
+
 **Getting a file in without a download.** The `/copilot2` manifest has a
 `share_target`: a budget app's Export → Share → Copilot POSTs the file to
 `/copilot2/share`. `public/sw.js` takes that POST, keeps the file in Cache
@@ -2180,22 +2203,41 @@ phone did before the keypad could be touched. So:
 
 **Safe to spend today** (`safeToSpend`, `safeAfter`). The line under the
 balance, and the label over the categories wherever a move is logged: what is
-in the book, less what is already promised in the next thirty days — pending
-moves out, and each repeat carried through the thirty (a weekly one is four
-rows, not the one written ahead) — spread evenly, less what today has spent.
+in the book, less every bill and debt due in the next thirty days
+(`money/bills.ts`, each repeat carried through the thirty: a weekly one is four
+rows, not the one written ahead), spread evenly, less what today has spent.
 Today's spending is put back before the spread, so the share holds through the
 day and only what is left shrinks. Money that has not arrived counts for
 nothing: a pending "came in" is the cheapest thing to be wrong about, and a
-figure called safe errs low. No forecast of income or of habits; from rows the
-person made and nothing else (invariant 2). While an amount is typed the label
+figure called safe errs low. No forecast of income or of habits: bills found in
+their own rows are the one thing not typed (invariant 2). While an amount is typed the label
 says what would be left after it — "₱1,721 left today after this", warm when
 over — so "can I?" is answered before "Log it". Tapped, the line says where the
 figure comes from. The Log money page gets it with the balance
 (`balanceAndSafe`: the balance query and one read of today's and the pending
 rows), and every reply to a move carries the new one.
 
+**How long it lasts** (`money/lasts.ts`, `home.lasts`). Cash over an average
+month read "0.1 months" on two days of money, and was wrong at that length: rent
+already paid was spread over every day, and the one due on Friday was not on
+Friday. This walks the cash forward a day at a time. The everyday rate is the last
+ninety days of rows, a day a month ago counting half as much as yesterday, each
+weekday leaning to its own habit as its weeks add up. Bills come off on their day
+and stay out of that rate, so none counts twice: pending moves, repeats, rhythms
+found in the rows, and money owed by name. A purchase five usual days big, at most
+about one a month, is a one-off: left out of the first thirty days and spread over
+the ones after. Money not arrived counts for nothing, as above. With under a
+fortnight of rows, rows that stopped a month ago, or a monthly spend the person
+typed, it is cash over that month instead, and `basis` says which. Said in the unit
+that fits, rounded down ("5 days", "1 week", "6 months"), in the Money header, the
+Runway tile and sheet, and Ask. `metrics.runway_months` is unchanged, and is still
+what the runway guard, the plan and the decisions read.
+
 **The calendar opens on today** in the current month, its moves already under
-the grid; another month opens with nothing picked. "Download everything as CSV"
+the grid; another month opens with nothing picked. Swiped right, or scrolled left
+on a trackpad, it turns to the month before, and the other way to the one after,
+stopping where the arrows do (`MonthSwipe`); Spent or Balance stays as chosen.
+"Download everything as CSV"
 sits under the list only.
 
 **Said, not typed** (`money/spoken.ts`, `v2/VoiceLog.tsx`). The header's
@@ -3774,7 +3816,7 @@ discovery belong; to add a source inside the app instead, implement one `SupplyA
 | POST | `/api/copilot/mcp` | the MCP server: Streamable HTTP, answered as JSON, stateless, read-only. A bearer token on every call, else a 401 with `WWW-Authenticate`. `GET` is a 405: no event stream |
 | GET/POST | `/api/copilot/connections` | You → Claude: `GET` the address and the connections, each with its last read · `POST { action: 'revoke', grant }` · `{ action: 'code' }` a sign-in code (12 an hour) |
 | POST | `/api/copilot/money/import` | multipart `file`: a bank statement. CSV/TSV/OFX, and a PDF whose running balance holds by rules, are read in the request and answer with the import and the screen; any other PDF or a screenshot answers 202 and is read by a model in `after()` (30 a day, 10 MB) |
-| GET/POST | `/api/copilot/money/book` | the Money tab. `GET ?month=YYYY-MM&view=EUR` the month's list, calendar and balance · `POST { action: 'add', id (the phone's uuid: a retry is one row), kind: in \| out, amount, currency? (typed in; converted at its day's rate), on, category?, note?, repeat?: week \| month }` · `{ action: 'edit', id, …same }` · `{ action: 'delete', id }` (an upcoming repeat stops its series) · `{ action: 'balance', balance, currency? }` (the currency only the first time) · `{ action: 'entry', currency }` (the default to type in). Every POST answers with the book for the month and view sent, or `{ balance }` with `reply: 'balance'` |
+| GET/POST | `/api/copilot/money/book` | the Money tab. `GET ?month=YYYY-MM&view=EUR` the month's list, calendar and balance · `POST { action: 'add', id (the phone's uuid: a retry is one row), kind: in \| out, amount, currency? (typed in; converted at its day's rate), on, category?, note?, repeat?: week \| month }` · `{ action: 'edit', id, …same }` · `{ action: 'delete', id }` (an upcoming repeat stops its series) · `{ action: 'balance', balance, currency? }` (the currency only the first time) · `{ action: 'entry', currency }` (the default to type in) · `{ action: 'owe', new \| id, direction, name, amount, currency, due_on?, note? }` (a debt, added or corrected) · `{ action: 'pay', id, new, amount, on }` (a payment on it) · `{ action: 'close', id, how: settled \| remove }`. Every POST answers with the book for the month and view sent, or `{ balance }` with `reply: 'balance'` |
 | GET | `/api/copilot/money/book/export` | every row the book reads, as a CSV download |
 | GET | `/copilot2/log` | the Log money shortcut's own page: the keypad, three reads, kept by the service worker for offline |
 | POST | `/copilot2/share` | the manifest's share target: multipart `file`, or `title` / `text` / `url` with no file. Normally taken by the service worker; this route is the fallback — a file is imported through the upload route and the Money tab opens, words are kept by a page and Proof opens on a bet sheet (`shared=text`) |

@@ -25,6 +25,7 @@ import {
   anchorOf, bookCategories, bookView, checkEntry, convertEntry, parseRepeat, repeatValue, repeatsDue, safeToSpend, seriesDay, shiftMonth,
   type BookAnchor, type BookRow, type BookView, type SafeToSpend,
 } from './book';
+import { coverNext, type Cover } from './cover';
 import { currencyForZone, dayLabel } from './ledger';
 import { latestRate, mainCurrency, toCode } from './fx';
 import { loadRates } from './fxstore';
@@ -75,6 +76,8 @@ export interface BookPayload extends BookView {
   enteredReady: boolean;
   /** Debts, either way; `ready` is false where they are not set up. */
   owed: OwedView & { ready: boolean };
+  /** Whether the balance covers the next bill, by how much not, and who could close the gap (cover.ts). Optional: the phone keeps a copy of the book, and an older one has none. */
+  cover?: Cover;
 }
 
 export type EntryDefault = { currency: string; rate: { rate: number; day: string } | null } | null;
@@ -276,6 +279,11 @@ export async function loadBook(profileId: string, opts: { month?: string | null;
     entry: anchor?.entry ? { currency: anchor.entry, rate } : null,
     enteredReady: read.entered,
     owed: { ready: !!ahead?.owedReady, ...owedView(ahead?.owed ?? [], { main, view: view.view, fx: owedFx ?? { pairs: new Map() }, today }) },
+    // In the book's own currency whatever the screen shows: a gap in pesos is closed in pesos.
+    cover: coverNext({
+      currency, today, balance: balanceNow, due: ahead?.due ?? [], owed: ahead?.owed ?? [], main,
+      fx: ahead?.fx ?? { pairs: new Map() }, spentToday: view.safe?.spentToday,
+    }),
   };
 }
 

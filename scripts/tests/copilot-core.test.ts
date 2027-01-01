@@ -13596,3 +13596,105 @@ async function cloudflareSuite() {
 }
 
 cloudflareSuite().catch((e) => { console.error(e); process.exit(1); });
+
+// ---------------------------------------------------------------- will the balance cover the next bill
+
+import {
+  afterLine as cvAfter, askMessage as cvAsk, beforeLine as cvBefore, coverMoney as cvMoney, coverNext as cvNext, coverShare as cvShare, coverTitle as cvTitle,
+  dayWord as cvDay, tightBy as cvTight, whoLine as cvWho, type CoverInput as CvInput,
+} from '../../src/lib/copilot/money/cover';
+import type { FxTable as CvFx } from '../../src/lib/copilot/money/fx';
+
+/** The first card on Today: one sum, said with the person's own rows and nothing else. */
+async function coverSuite() {
+  const today = '2027-01-01'; // a Friday
+  const debt = (id: string, name: string, amount: number, due_on: string | null = null, more: Partial<CvInput['owed'][number]> = {}) =>
+    ({ id, direction: 'in' as const, counterparty: name, amount, currency: 'PHP', due_on, ...more });
+  const base: CvInput = { currency: 'PHP', today, balance: 4200, due: [{ on: '2027-01-03', amount: 5000, name: 'Rent' }], owed: [], main: 'PHP', fx: { pairs: new Map() } };
+  const c = (more: Partial<CvInput>) => cvNext({ ...base, ...more });
+
+  /* 1. Short: by how much, for what, when, and the one person who closes it. */
+  const marco = c({ owed: [debt('m', 'Marco Reyes', 1200)] });
+  assert.equal(cvTitle(marco), 'You’re ₱800 short for rent on Sunday.');
+  assert.equal(cvWho(marco), 'Marco Reyes owes you ₱1,200. That covers it.');
+  assert.equal(cvAsk(marco, marco.who[0]), 'Hi Marco, my rent is due Sunday. Could you send the ₱1,200 today?');
+  assert.deepEqual(cvShare(marco), { have: 4200, need: 5000, share: 0.84 });
+  assert.equal(marco.stillShort, 0);
+  // Cents: never a peso less than is needed, never a peso more than is there.
+  const cents = c({ balance: 3009.75 });
+  assert.equal(cents.short, 1990.25);
+  assert.equal(cvTitle(cents), 'You’re ₱1,991 short for rent on Sunday.');
+  assert.equal(cvMoney(3009.75, 'PHP'), '₱3,009');
+  assert.equal(cvWho(cents), null, 'nobody owes them: the card says nothing of it rather than naming somebody');
+
+  /* 2. The bills before it are off the balance already, and said, or the sum does not add up on the screen. */
+  const second = c({ balance: 6000, due: [{ on: '2027-01-02', amount: 1500, name: 'Internet' }, { on: '2027-01-03', amount: 5000, name: 'Rent' }] });
+  assert.equal(second.short, 500);
+  assert.equal(cvTitle(second), 'You’re ₱500 short for rent on Sunday.');
+  assert.equal(cvBefore(second), 'After ₱1,500 for the bill due before it.');
+  assert.deepEqual(cvShare(second), { have: 4500, need: 5000, share: 0.9 });
+  // Two on one day are one question, whichever was read first.
+  for (const due of [[['Rent', 5000], ['Internet', 1500]], [['Internet', 1500], ['Rent', 5000]]] as Array<Array<[string, number]>>) {
+    const both = c({ balance: 5200, due: due.map(([name, amount]) => ({ on: '2027-01-03', name, amount })) });
+    assert.equal(cvTitle(both), 'You’re ₱1,300 short for rent and internet on Sunday.');
+    assert.match(cvAsk(both, { id: 'm', name: 'Marco', amount: 1300, own: null, due: null }), /^Hi Marco, I have bills due Sunday\./);
+  }
+  // To the cent is covered: half a cent of rounding is not a debt.
+  assert.equal(c({ balance: 5000 }).state, 'covered');
+
+  /* 3. Who to ask: one who covers it alone, the most clearly due first, then the smallest. */
+  const pick = (owed: CvInput['owed']) => c({ owed }).who.map((d) => d.id);
+  assert.deepEqual(pick([debt('big', 'A', 9000), debt('small', 'B', 900)]), ['small']);
+  assert.deepEqual(pick([debt('nodate', 'A', 900), debt('late', 'B', 5000, '2026-12-20')]), ['late'], 'late beats undated');
+  assert.deepEqual(pick([debt('later', 'A', 900, '2027-01-15'), debt('nodate', 'B', 5000)]), ['nodate'], 'undated beats not due yet');
+  assert.deepEqual(pick([debt('a', 'A', 300), debt('b', 'B', 600)]), ['b', 'a'], 'two together when nobody does alone, biggest first');
+  const part = c({ owed: [debt('a', 'Ana', 300), debt('b', 'Ben', 200)] });
+  assert.equal(cvWho(part), 'Ana owes you ₱300 and Ben owes you ₱200. That still leaves ₱300 to find.');
+  assert.ok(pick([1, 2, 3, 4, 5].map((n) => debt(String(n), `P${n}`, 100))).length === 3, 'never more than three messages');
+  // What the person owes is not somebody who owes them.
+  assert.deepEqual(pick([debt('out', 'Juan', 5000, null, { direction: 'out' })]), []);
+  const early = c({ owed: [debt('l', 'Ana', 900, '2027-01-15')] });
+  assert.equal(cvAsk(early, early.who[0]), 'Hi Ana, my rent is due Sunday. I know the ₱900 isn’t due until 15 Jan. Could you send it early?', 'not due yet is asked for early, never as late');
+
+  /* 4. A debtor in another currency counts at the rate there is, is asked in their own, and is left out with no rate. */
+  const fx: CvFx = { pairs: new Map([['USD>PHP', [{ day: '2026-12-31', rate: 58 }]]]) };
+  const usd = c({ owed: [debt('u', 'Sarah', 50, null, { currency: 'USD' })], fx });
+  assert.equal(cvWho(usd), 'Sarah owes you $50 (about ₱2,900). That covers it.');
+  assert.match(cvAsk(usd, usd.who[0]), /send the \$50 today\?$/);
+  assert.deepEqual(c({ owed: [debt('u', 'Sarah', 50, null, { currency: 'USD' })] }).who, []);
+
+  /* 5. What is owed by name is never told to somebody else, and a bill that is only a name keeps its letters. */
+  const juan = c({ due: [{ on: '2027-01-02', amount: 5000, name: 'Juan Cruz' }], owed: [debt('j', 'Juan Cruz', 5000, '2026-12-28', { direction: 'out' }), debt('m', 'Marco', 1200)] });
+  assert.equal(cvTitle(juan), 'You’re ₱800 short for what you owe Juan Cruz tomorrow.');
+  assert.equal(juan.bills[0].overdue, '2026-12-28');
+  assert.ok(!cvAsk(juan, juan.who[0]).includes('Juan'), 'Marco is not told about Juan');
+  const meralco = c({ due: [{ on: '2027-01-03', amount: 5000, name: 'Meralco' }], owed: [debt('m', 'Marco', 1200)] });
+  assert.equal(cvTitle(meralco), 'You’re ₱800 short for Meralco on Sunday.');
+  assert.match(cvAsk(meralco, meralco.who[0]), /^Hi Marco, I have a bill due Sunday\./);
+
+  /* 6. Nothing short says so, and what it says is counted. */
+  const ok = c({ balance: 9000, due: [...base.due, { on: '2027-01-12', amount: 1500, name: 'Internet' }] });
+  assert.equal(cvTitle(ok), 'Rent on Sunday is covered.');
+  assert.equal(cvAfter(ok), 'You’ll have ₱4,000 left after it. The next bill, on 12 Jan, is covered too.');
+  assert.deepEqual([ok.who, ok.short], [[], 0]);
+  assert.equal(cvTitle(c({ balance: 9000, due: [{ on: '2027-01-03', amount: 500, name: 'Utilities' }] })), 'Utilities on Sunday are covered.');
+  assert.equal(c({ due: [] }).state, 'nobill');
+  assert.equal(c({ balance: null }).state, 'start', 'no balance is not a balance of nothing');
+  assert.equal(c({ balance: -200 }).short, 5200);
+  assert.equal(c({ due: [{ on: today, amount: 5000, name: 'Rent' }] }).state, 'nobill', 'a move for today is out of the balance already');
+
+  /* 7. Covered now, and not by then at the usual spending: only off a habit, in the same money, today counted for what is left of it. */
+  const tight = c({ balance: 5600, due: [{ on: '2027-01-05', amount: 5000, name: 'Rent' }], spentToday: 100 });
+  assert.deepEqual(cvTight(tight, { basis: 'habits', perDay: 250, currency: 'PHP' }), { short: 300, perDay: 250, days: 4 });
+  assert.equal(cvTight(tight, { basis: 'month', perDay: 250, currency: 'PHP' }), null, 'a monthly average has the rent in it already');
+  assert.equal(cvTight(tight, { basis: 'habits', perDay: 250, currency: 'USD' }), null);
+  assert.equal(cvTight(tight, { basis: 'habits', perDay: 100, currency: 'PHP' }), null);
+  assert.equal(cvTight(tight, null), null);
+
+  /* 8. A weekday only while it can mean one day. */
+  assert.deepEqual(['2027-01-01', '2027-01-02', '2027-01-07', '2027-01-08', '2026-12-31'].map((d) => cvDay(d, today)), ['today', 'tomorrow', 'Thursday', '8 Jan', 'yesterday']);
+
+  console.log('copilot-core: next bill checks passed');
+}
+
+coverSuite().catch((e) => { console.error(e); process.exit(1); });

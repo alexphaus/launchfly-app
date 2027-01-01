@@ -1,11 +1,19 @@
 # Working in this repo
 
-Two products share this repository and almost nothing else.
+**The product is the Copilot, at `/copilot2`**: a mobile-first installable PWA for
+people who work for themselves. Work on that and nothing else unless asked.
 
-| | Where | What |
-| --- | --- | --- |
-| **Launchfly** | `src/app/*` (except below), `src/lib/*` (except below) | The original product: AI website/store generation, WhatsApp sales agents, prospect pipeline. |
-| **The Copilot** | `src/app/copilot/`, `src/app/lifeos/`, `src/app/copilot2/`, `src/app/api/copilot/`, `src/lib/copilot/`, `scripts/tests/copilot-core.test.ts` | A mobile-first installable PWA for local outbound. Shares the Supabase project, the Next runtime, the WhatsApp provider, Resend and the Apify Maps scraper — **none of the business logic**. |
+Everything that is not the Copilot is **Launchfly**, an AI website and store
+builder that nobody uses. It is deprecated (January 2027) and kept on purpose: do
+not build on it, copy its patterns, fix it in passing, take goals from its notes,
+or delete it without being asked. `DEPRECATED.md` maps which path is which.
+
+| | Where |
+| --- | --- |
+| **The Copilot** | `src/app/copilot2/`, `src/app/copilot/_components/` and `copilot.css` (live code, despite the folder's name), `src/app/api/copilot/`, `src/app/p/[code]/`, `src/lib/copilot/`, `scripts/tests/copilot-core.test.ts` |
+| **Shared with Launchfly** | The Supabase project, the Next runtime, the WhatsApp provider, Resend, the Apify Maps scraper, `middleware.ts`, and the `hunter_prospects`, `chat_history` and `sales` tables. None of the business logic |
+| **Older layouts of the Copilot** | The pages in `src/app/copilot/` and `src/app/lifeos/` |
+| **Deprecated** | The rest |
 
 `/copilot2` has three tabs — **Decide**, **System**, **Money** — and You behind the
 avatar in the header (October 2026; Path was dropped). Decide is the deck that was
@@ -18,8 +26,7 @@ connector's `get_proof` are still `proof`. Every old name (`path`, `engine`,
 Proof or Engine mean System; Swipe means Decide; Path's call and asks are Decide's
 cards.
 
-Almost all recent work is the copilot. Two docs carry the context this file
-deliberately does not repeat:
+Two docs carry the context this file deliberately does not repeat:
 
 - **`docs/COPILOT.md`** — architecture, the loop, the schema, every API route.
   Read it before changing anything under `src/lib/copilot/`.

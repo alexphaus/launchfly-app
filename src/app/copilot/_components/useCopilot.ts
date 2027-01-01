@@ -89,6 +89,7 @@ const ASSET_SAID: Record<AssetInput['action'], string> = {
 import { api, del, get, post, upload } from './api';
 import { urlBase64ToUint8Array } from './format';
 import { useShell } from './shell';
+import { forgetKept } from './v2/bookLocal';
 import type { Actions, AssetInput, LabInput, OutcomeInput, SheetState, SignalLinks, Tab, Tab2 } from './shared';
 
 export interface CopilotConfig<T extends Tab | Tab2> {
@@ -106,6 +107,13 @@ export interface CopilotConfig<T extends Tab | Tab2> {
    * from, because the Matches list is where the next one is.
    */
   afterDraft?: T;
+  /**
+   * The screens that deal the day's call and the businesses found. Where given,
+   * the first search and the morning's brief wait until one of them is open:
+   * each is a model call and a bill, spent on a screen nobody had asked for. Left
+   * out, they run as the app opens, as in the shells where they are the front page.
+   */
+  workOn?: readonly T[];
 }
 
 /**
@@ -175,6 +183,7 @@ export function useCopilot<T extends Tab | Tab2>(initial: HomeData, cfg: Copilot
   const [arrival, setArrival] = useState<Arrival | null>(null);
   const clearArrival = useCallback(() => setArrival(null), []);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const workNow = !cfg.workOn || cfg.workOn.includes(tab);
   const briefStarted = useRef(false);
   // One scroll container serves all tabs, so without this a tab opens wherever
   // the last one was scrolled to.
@@ -501,7 +510,7 @@ export function useCopilot<T extends Tab | Tab2>(initial: HomeData, cfg: Copilot
   // this replaces the daily brief rather than racing it. One or the other,
   // never both, and only once per mount.
   useEffect(() => {
-    if (briefStarted.current) return;
+    if (briefStarted.current || !workNow) return;
     if (initial.needsFirstSupply) {
       briefStarted.current = true;
       void findMatches(true);
@@ -509,7 +518,7 @@ export function useCopilot<T extends Tab | Tab2>(initial: HomeData, cfg: Copilot
       briefStarted.current = true;
       void runBrief('daily');
     }
-  }, [initial.needsFirstSupply, initial.needsBrief, findMatches, runBrief]);
+  }, [workNow, initial.needsFirstSupply, initial.needsBrief, findMatches, runBrief]);
 
   // The service worker, registered by the app itself. The root layout does it
   // on window load, which has usually fired by the time its afterInteractive
@@ -679,6 +688,8 @@ export function useCopilot<T extends Tab | Tab2>(initial: HomeData, cfg: Copilot
     },
     async resetDevice() {
       await del('/session');
+      // The balance and the last page this phone kept are the account's, not the phone's.
+      await forgetKept(home.profile.id);
       window.location.reload();
     },
 

@@ -9933,9 +9933,9 @@ async function askItSuite() {
   const sheet = src('app/copilot/_components/AskSheet.tsx');
   assert.ok(!/post<[^>]*>\('\/(?!asked)/.test(sheet) && !/actions\.(log|record|addOutcome|lab|money)/.test(sheet), 'asking writes nothing');
   assert.match(sheet, /if \(aloud && canSpeak\(\)\) speech\.speak\(out\.say\)/, 'asked aloud, answered aloud — checked when speaking, not from first-render state');
-  const shell = src('app/copilot/_components/v2/CopilotApp2.tsx');
-  assert.match(shell, /if \(askedOutright\(heard\)\) return actions\.openSheet\(\{ kind: 'ask', heard \}\);/);
-  assert.ok(shell.indexOf('askedOutright(heard)') < shell.indexOf('clearlyMoney(heard'), 'a question is answered before anything is read as money');
+  const talkRules = src('lib/copilot/talk.ts');
+  assert.match(talkRules, /if \(askedOutright\(said\)\) return \{ kind: 'question' \};/);
+  assert.ok(talkRules.indexOf('askedOutright(said)') < talkRules.indexOf('clearlyMoney(said'), 'a question is answered before anything is read as money');
 
   console.log('copilot-core: ask-it checks passed');
 }
@@ -11851,14 +11851,20 @@ async function engineSuite() {
   assert.match(deck, /const key = OPENED_KEY\(profileId\);/, 'the posts Engine kept as opened are still asked about');
   assert.match(deck, /dayIn\(c\.openedAt, home\.profile\.timezone\)/, 'opened "yesterday" is the person’s yesterday');
   const shell = src('src/app/copilot/_components/v2/CopilotApp2.tsx');
-  assert.match(shell, /const LABEL: Record<Tab2, string> = \{ swipe: 'Decide', proof: 'System', money: 'Money', you: 'You' \};/);
-  assert.match(shell, /const TABS: Tab2\[\] = \['swipe', 'proof', 'money'\];/, 'three tabs; You is the avatar');
+  assert.match(shell, /const LABEL: Record<Tab2, string> = \{ today: 'Today', money: 'Money', you: 'What works for you', records: 'Records and settings', swipe: 'Decide', proof: 'System' \};/);
+  assert.match(shell, /const TABS: Tab2\[\] = \['today', 'money', 'you'\];/, 'three tabs, and neither the pile nor the bets is one');
   assert.match(shell, /proof: 'proof', engine: 'proof', system: 'proof',/, 'every name it had opens it');
-  assert.match(shell, /path: 'swipe', today: 'swipe', now: 'swipe',/, 'a push or shortcut naming Path lands on what took its cards');
-  assert.match(shell, /proof: IconSystem,/);
-  assert.match(shell, /<MeButton home=\{home\} on=\{tab === 'you'\} onOpen=\{\(\) => setTab\('you'\)\} \/>/, 'You from the header, on every tab');
-  assert.match(shell, /const badge = t === 'swipe' \? d\.decideNeeds : 0;/, 'the badge counts what waits on you, not the leads');
-  assert.match(shell, /usePlanDraw\(home, d, actions\);/, 'the plan the call is picked from is still drawn when due');
+  assert.match(shell, /today: 'today', now: 'today', path: 'today', needs: 'today',/, 'a push or shortcut naming Path lands on what needs me');
+  assert.match(shell, /decide: 'swipe', inbox: 'swipe', swipe: 'swipe', deck: 'swipe',/, 'the pile still opens from every link to it');
+  // Off the nav and not gone: both are a tap from You's records, and rendered whole.
+  assert.match(shell, /<OlderScreens d=\{d\} open=\{setTab\} \/>/);
+  for (const t of ['swipe', 'proof']) assert.ok(shell.includes(`onClick={() => open('${t}')}`), `${t} is reachable`);
+  assert.ok(shell.includes("{tab === 'swipe' && <SwipeTab ") && shell.includes("{tab === 'proof' && <ProofTab "));
+  assert.match(shell, /d\.decideNeeds \?/, 'the count on Decide is what waits on you, not the leads');
+  // Nothing is searched for, called or planned because somebody opened the app to log a coffee.
+  assert.match(shell, /usePlanDraw\(home, d, actions, WORKING_TABS\.includes\(tab\)\);/, 'the plan the call is picked from is still drawn when due');
+  assert.match(shell, /const WORKING_TABS: readonly Tab2\[\] = \['swipe', 'proof'\];/);
+  assert.match(src('src/app/copilot/_components/useCopilot.ts'), /if \(briefStarted\.current \|\| !workNow\) return;/);
   for (const [file, text] of [
     ['src/app/copilot/_components/useCopilot.ts', 'Saved. System reads your business that way now.'],
     ['src/app/copilot/_components/v2/SwipeTab.tsx', 'in your crew on System'],
@@ -11868,7 +11874,7 @@ async function engineSuite() {
   assert.ok(!/\bProof\b|\bEngine\b/.test(src('src/app/copilot/_components/v2/CopilotApp2.tsx').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/ProofTab|Proof'/g, '')), 'no label of an old name left in the shell’s code');
   assert.ok(!existsSync('src/app/copilot/_components/v2/PathTab.tsx') && !existsSync('src/app/copilot/_components/v2/PathPlan.tsx'), 'Path is gone, not hidden');
   const css = src('src/app/copilot/copilot.css');
-  for (const c of ['cp2-er-hero', 'cp2-er-parts', 'cp2-er-station', 'cp2-dk-face', 'cp2-dk-ended', 'cp2-dk-why', 'cp2-dkf-chip', 'cp2-dk-walk', 'cp2-walk-btn', 'cp2-me-btn', 'cp2-sy-tried', 'cp2-bplan-flag']) assert.ok(css.includes(`.cp2-${c.replace(/^cp2-/, '')}`), `${c} is styled`);
+  for (const c of ['cp2-er-hero', 'cp2-er-parts', 'cp2-er-station', 'cp2-dk-face', 'cp2-dk-ended', 'cp2-dk-why', 'cp2-dkf-chip', 'cp2-dk-walk', 'cp2-walk-btn', 'cp2-sy-tried', 'cp2-bplan-flag']) assert.ok(css.includes(`.cp2-${c.replace(/^cp2-/, '')}`), `${c} is styled`);
 
   console.log('copilot-core: engine checks passed');
 }
@@ -13529,10 +13535,11 @@ async function subheadSuite() {
   assert.equal(sbhSystem({ now, lastCronRun: '2026-10-16T21:00:00Z', stale: true, broke: 0, failing: 0 }), 'Nothing ran overnight · last run 3d ago');
   assert.equal(sbhSystem({ now, lastCronRun: null, stale: true, broke: 0, failing: 0 }), 'The nightly run has never run');
 
-  /* 2. Money: how long the money lasts, which the tab does not say, and who the bank names that you have not. */
-  assert.equal(sbhMoney({ lasts: { days: 104, capped: false, cash: 1 }, toName: 0 }), 'Lasts about 3 months');
-  assert.equal(sbhMoney({ lasts: { days: 5, capped: false, cash: 1 }, toName: 2 }), 'Lasts about 5 days · 2 payers to name');
-  assert.match(sbhMoney({ lasts: null, toName: 0 }), /^No runway yet/);
+  /* 2. Money: how long the money lasts, which the tab does not say. */
+  assert.equal(sbhMoney({ lasts: { days: 104, capped: false, cash: 1 } }), 'Lasts about 3 months');
+  // It sits beside the title at 390px: one short thing, and a way in when there is nothing to count yet.
+  for (const days of [0.4, 5, 104, 900]) assert.ok(sbhMoney({ lasts: { days, capped: false, cash: 1 } }).length <= 24, 'the Money line fits beside its title');
+  assert.equal(sbhMoney({ lasts: null }), 'How long will it last?');
 
   /* 3. What broke, most serious first, each with where it is fixed. A warning row is never a tick. */
   const done = { stale: true, broke: ['nightly_brief: 500'], rows: [{ key: 'sources', label: '8 of 12 sources read', detail: 'r/indiebiz, r/SaaS +2 failed — open Sources to see why', tone: 'warn' as const, target: 'sources' as const }, { key: 'm', label: 'x', detail: 'y', tone: 'done' as const, target: 'matches' as const }] };

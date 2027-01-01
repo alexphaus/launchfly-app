@@ -815,7 +815,7 @@ export default function SwipeTab({ home, d, actions, finding, briefing, say: toa
         const fix = c.broke?.[0]?.fix;
         if (fix === 'sources') return { leave: false, run: () => actions.openSheet({ kind: 'watchlist' }) };
         // The nightly run and its Run again are on You, near its foot: opened there, not at the top of a long screen.
-        if (fix === 'nightly') return { leave: false, run: () => { actions.setTab('you'); scrollToSoon('cp2-you-nightly'); } };
+        if (fix === 'nightly') return { leave: false, run: () => { actions.setTab('records'); scrollToSoon('cp2-you-nightly'); } };
         return { leave: false, run: () => refresh() };
       }
       case 'checkpoint': return { leave: false, run: () => actions.setTab('proof') };

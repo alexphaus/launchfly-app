@@ -236,13 +236,14 @@ export function systemLine(i: { now: Date; lastCronRun: string | null; stale: bo
 }
 
 /**
- * Money's subheader: how long the money lasts, which the tab under it does not
- * say — it shows the balance and what is safe today — and the payers the bank
- * names that the person has not, which Decide deals as cards.
+ * Money's line, beside its name in the header: how long the money lasts, which
+ * the tab under it does not say — it shows the balance and what is safe today.
+ * There is room for one short thing. It used to carry the payers still to name
+ * as well, and ran into the title on a phone: those are on the Bank statements
+ * row and on Decide. Null asks instead, so the way in to the sheet stays.
  */
-export function moneyLine(i: { lasts: Pick<Lasts, 'days' | 'capped' | 'cash'> | null; toName: number }): string {
-  const lasts = i.lasts ? lastsLine(i.lasts) : 'No runway yet: it needs your cash and what goes out a month';
-  return i.toName ? `${lasts} · ${plural(i.toName, 'payer')} to name` : lasts;
+export function moneyLine(i: { lasts: Pick<Lasts, 'days' | 'capped' | 'cash'> | null }): string {
+  return i.lasts ? lastsLine(i.lasts) : 'How long will it last?';
 }
 
 /**

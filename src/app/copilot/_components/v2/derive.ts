@@ -429,9 +429,12 @@ export function derive(home: HomeData) {
     // cards, and "Not proven · day 2 of 14 on who buys" said them again.
     proof: systemLine({ now, lastCronRun: home.lastCronRun, stale: done.stale, broke: done.broke.length, failing: home.watchSources.filter((s) => !!s.last_error).length }),
     // How long the money lasts, which the tab does not say: it shows the balance and what is safe today.
-    money: moneyLine({ lasts: home.lasts, toName: read?.toName.length ?? 0 }),
-    // Runway is the first tile on You; "1.7 months of runway" sat directly over it.
+    money: moneyLine({ lasts: home.lasts }),
+    // Today's line is how many cards are left, which only the screen knows (TodayTab.tsx).
+    today: null,
     you: null,
+    // Runway is the first tile there; "1.7 months of runway" sat directly over it.
+    records: null,
   };
 
   return {

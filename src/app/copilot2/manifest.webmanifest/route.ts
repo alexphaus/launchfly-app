@@ -1,5 +1,5 @@
-// Web app manifest scoped to /copilot2 so the four-tab layout installs as its
-// own home-screen app beside the original. Same account, same data. The icons
+// Web app manifest scoped to /copilot2, so the app installs on the home screen
+// on its own beside the older layouts. Same account, same data. The icons
 // are the calm shell's, because this is the calm theme.
 //
 // Two ways in that skip the app's front door:
@@ -17,7 +17,7 @@ export function GET() {
   const manifest = {
     name: 'Copilot',
     short_name: 'Copilot',
-    description: 'Today’s call with the work already done, the matches found overnight, the business you are building, and the honest numbers on how it is going.',
+    description: 'Know days before when your balance won’t cover the next bill, by how much, and who owes you enough to fix it.',
     id: '/copilot2',
     start_url: '/copilot2',
     scope: '/copilot2',

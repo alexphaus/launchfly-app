@@ -108,8 +108,11 @@ self.addEventListener('notificationclick', (event) => {
 // and is sent when the signal is back (bookLocal.ts). Network first, always: a
 // kept copy is only ever the fallback, and the page works out today and says
 // it is offline itself, since a copy from yesterday still says yesterday.
+// The app itself is kept the same way (January 2027): the first card is wanted
+// most where there is no signal, and it says how old its figures are. Forgetting
+// the device empties this cache (bookLocal.ts forgetKept).
 const PAGE_CACHE = 'copilot-pages';
-const OFFLINE_PAGES = ['/copilot2/log'];
+const OFFLINE_PAGES = ['/copilot2', '/copilot2/log'];
 
 // The page's scripts, styles and fonts, kept as they are fetched, so the kept
 // page also runs offline. Safe to serve from here first: everything under

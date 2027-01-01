@@ -33,19 +33,21 @@ import type { ActionStatus, Capacity, Channel, Goal, Offer, OpportunityStatus, O
 export type Tab = 'now' | 'working';
 
 /**
- * The tabs of the shell at /copilot2, one question each: what waits on me
- * (Decide — the deck, key `swipe`), what runs and what it has proven (System —
- * key `proof`), and where did the money go. You is not a tab: it opens from the
- * avatar in the header, and `you` is the screen it opens.
+ * The screens of the shell at /copilot2. Three are on the nav, one question
+ * each: what needs me (`today`), where is my money (`money`), what works for me
+ * (`you`).
  *
- * The keys stay what every route, push and shortcut already names; the shell's
- * ALIAS maps every name either shell has used onto them, Path's included.
+ * The other three are the screens that were tabs before, kept and reached from
+ * You: `records` (the numbers, goals, records and settings that were You),
+ * `swipe` (Decide, the card pile) and `proof` (System, the bets). Their keys stay
+ * what every route, push and shortcut already names; the shell's ALIAS maps
+ * every name either shell has used onto these.
  *
  * Its own type rather than a widening of Tab, because the two shells are two
  * layouts over one app — a v1 screen that could be told to open `proof` would
  * have nothing to render.
  */
-export type Tab2 = 'swipe' | 'proof' | 'money' | 'you';
+export type Tab2 = 'today' | 'money' | 'you' | 'records' | 'swipe' | 'proof';
 
 export type SheetState =
   | { kind: 'capacity' }

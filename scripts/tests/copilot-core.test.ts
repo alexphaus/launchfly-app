@@ -13987,6 +13987,7 @@ async function talkSuite() {
 talkSuite().catch((e) => { console.error(e); process.exit(1); });
 
 /* ─── The first run: a name, a balance, a bill, who owes you (money/start.ts) ─── */
+import { mainCurrency as stMain } from '../../src/lib/copilot/money/fx';
 import { billEntry as stBill, dueChips as stChips, parseMoneyStart as stParse } from '../../src/lib/copilot/money/start';
 
 async function startSuite() {
@@ -14014,6 +14015,12 @@ async function startSuite() {
   assert.deepEqual(stChips('2027-01-01').map((c) => c.label), ['The 5th', 'The 15th', 'The 30th', 'The 1st']);
   assert.deepEqual(stChips('2027-02-20').map((c) => c.on), ['2027-03-01', '2027-03-05', '2027-03-15'], 'February has no 30th to offer');
   assert.ok(stChips('2027-01-05').every((c) => c.on > '2027-01-05'));
+
+  // Pesos in the book and no goal yet is an app in pesos; anything already settled keeps its own.
+  const book = { currency: 'PHP' };
+  assert.equal(stMain({ book }, []), 'PHP');
+  assert.equal(stMain({ book, currency: '$' }, []), 'USD');
+  assert.equal(stMain({ book }, [{ metric: 'currency', unit: '€' }]), 'EUR');
 
   // What does not save is told, and a new account spends no search and no model call.
   const { readFileSync } = await import('node:fs');

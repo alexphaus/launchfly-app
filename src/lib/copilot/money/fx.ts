@@ -52,12 +52,14 @@ export function toCode(c: string | null | undefined): string | null {
 
 /**
  * The currency the whole app counts in: the one chosen in Settings, else the
- * one runway is already in, else the money goal's, else USD. Runway's before
- * the goal's so that nobody's runway changes currency the day this ships; once
- * it settles (financeFromRead) the finance row carries the answer, so it holds.
+ * one runway is already in, else the money goal's, else the book's, else USD.
+ * Runway's before the goal's so that nobody's runway changes currency the day
+ * this ships; once it settles (financeFromRead) the finance row carries the
+ * answer, so it holds. The book's, because somebody new has a balance in pesos
+ * and no goal yet, and was counted in dollars from then on.
  */
 export function mainCurrency(
-  finance: { main_currency?: string; currency?: string } | null | undefined,
+  finance: { main_currency?: string; currency?: string; book?: { currency?: string } } | null | undefined,
   goals: ReadonlyArray<{ metric: string; unit: string | null; priority?: number }>,
 ): string {
   const chosen = toCode(finance?.main_currency);
@@ -65,7 +67,7 @@ export function mainCurrency(
   const runway = toCode(finance?.currency);
   if (runway) return runway;
   const goal = [...goals].filter((g) => g.metric === 'currency' && g.unit?.trim()).sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0))[0];
-  return toCode(goal?.unit) ?? 'USD';
+  return toCode(goal?.unit) ?? toCode(finance?.book?.currency) ?? 'USD';
 }
 
 /* ─── Rates ───────────────────────────────────────────────────────────────── */

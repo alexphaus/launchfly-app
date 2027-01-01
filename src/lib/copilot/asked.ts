@@ -25,13 +25,15 @@ import { dayWords, roleOf, TALK_ROLES, TALK_ROLE_LABEL, COMMITMENT_LABEL, type T
 import { hoursLabel, shiftDay, type FocusLog } from './focus';
 import { localDay, RECENT_DAYS } from './review';
 import { currencyCodeOf, currencyMark } from './money/fx';
+import { afterLine, beforeLine, billsWords, coverTitle, onDay, whoLine, type Cover } from './money/cover';
 import { lastsLine, lastsWhy, type Lasts } from './money/lasts';
+import type { OwedLine } from './money/owed';
 import type { AskAnswer } from './ask';
 
 /* ─── What can be asked ───────────────────────────────────────────────────── */
 
 export const ASKED_IDS = [
-  'next', 'bet', 'goal', 'safe', 'spent', 'received', 'balance', 'runway', 'talks', 'intros', 'sales', 'sent', 'focus',
+  'cover', 'owed', 'next', 'bet', 'goal', 'safe', 'spent', 'received', 'balance', 'runway', 'talks', 'intros', 'sales', 'sent', 'focus',
   // ask.ts's five, counted over everything on the server.
   'segments', 'drafts', 'calls', 'stood_down', 'worth',
 ] as const;
@@ -64,6 +66,8 @@ interface CatalogueEntry {
  * and not the second: that goes to Claude with the record.
  */
 export const ASKED: Record<AskedId, CatalogueEntry> = {
+  cover: { q: 'Can I cover my next bill?', period: null, help: 'whether their balance covers the next bill, rent among them, and by how much not' },
+  owed: { q: 'Who owes me money?', period: null, help: 'who owes them money, and what they owe others' },
   next: { q: 'What should I do next?', period: null, help: 'what to do next, the one move the app says now' },
   bet: { q: 'How is my bet going?', period: null, help: 'the experiment they are running and its count against its pass line' },
   goal: { q: 'Am I on track for my goal?', period: null, help: 'their goals, how far along, and whether each is on track' },
@@ -85,7 +89,7 @@ export const ASKED: Record<AskedId, CatalogueEntry> = {
 };
 
 /** The questions offered as taps, in the order they are asked most. The five server answers are below them on the sheet. */
-export const ASKED_CHIPS: AskedId[] = ['next', 'safe', 'spent', 'bet', 'goal', 'talks', 'intros', 'sales', 'sent', 'received', 'balance', 'runway', 'focus'];
+export const ASKED_CHIPS: AskedId[] = ['cover', 'owed', 'next', 'safe', 'spent', 'bet', 'goal', 'talks', 'intros', 'sales', 'sent', 'received', 'balance', 'runway', 'focus'];
 
 /* ─── Matching what was said ──────────────────────────────────────────────── */
 
@@ -116,6 +120,10 @@ export function periodOf(heard: string): Period | null {
  * replies" is ask.ts's and not this week's replies.
  */
 const RULES: Array<[RegExp, AskedId]> = [
+  // Money owed before money made: "who still has to pay me" is a name, and "how much did I get paid" is a sum.
+  [/\bow(e|es|ed|ing)\b|\bwho (hasn't|has not|still has to|needs to|should) (paid|pay)( me)?\b|\bmy debts?\b/, 'owed'],
+  // A bill by name or "next", never anything else somebody might afford: "can I afford a coffee" is what is safe to spend.
+  [/\b(cover|pay|make|afford|enough (money |cash )?(for|to pay|to cover))\b.*\b(rent|bills?|internet|electricity|loan)\b|\bnext bills?\b|\b(am|will) i (be )?short\b|\bshort (for|on) (my |the )?(rent|bills?)\b|\bwhen('s| is) (my |the )?(rent|next bill)\b|\bis (my |the )?rent (covered|ok|okay|safe)\b/, 'cover'],
   [/\b(stop(ped)? suggesting|stood down|told (it|you) to stop|barred|never suggest|stop showing)\b/, 'stood_down'],
   [/\b(worth (it|anything|something|the money|the time)|been worth|paid off)\b/, 'worth'],
   [/\b(which|what) (segments?|kinds? of business(es)?|types? of business(es)?|industr(y|ies)|niches?)\b|\bsegments?\b.*\brepl/, 'segments'],
@@ -286,6 +294,9 @@ export interface BookMonthIn {
   safe: { left: number; perDay: number; days: number; committed: number; spentToday: number; broke: boolean } | null;
   safeShown: number | null;
   categories: { out: string[]; in: string[] };
+  /** Whether the balance covers the next bill (money/cover.ts). Absent on a book read before it was counted. */
+  cover?: Cover;
+  owed?: { ready: boolean; lines: OwedLine[] };
 }
 
 export interface AskedInput {
@@ -412,6 +423,8 @@ export function answerAsked(a: Asked, i: AskedInput): Answer {
     case 'spent':
     case 'received': return moneyAnswer(a, i, span!);
     case 'safe':
+    case 'cover':
+    case 'owed':
     case 'balance': return bookNowAnswer(a, i);
     default: return serverAnswer(a, i);
   }
@@ -547,6 +560,8 @@ function bookNowAnswer(a: Asked, i: AskedInput): Answer {
   if (a.id === 'balance') {
     return answer(a, today, screenMoney(m.balance.shown, m.view), `Your balance is ${spokenMoney(m.balance.shown, m.view)}.`, [m.missing ?? ''], 'From your book: the balance you set and every move since.');
   }
+  if (a.id === 'cover') return coverAnswer(a, today, m.cover);
+  if (a.id === 'owed') return owedAnswer(a, today, m.owed);
   const s = m.safe;
   if (!s || m.safeShown == null) return answer(a, today, 'Nothing to count it from yet.', 'Safe to spend is counted from your balance, and there is none yet.', [], null, true);
   if (s.broke) {
@@ -560,6 +575,33 @@ function bookNowAnswer(a: Asked, i: AskedInput): Answer {
   return answer(a, today, `${screenMoney(m.safeShown, m.view)} left to spend today`, `You can spend ${spokenMoney(m.safeShown, m.view)} today.`,
     [s.spentToday ? `Spent today so far: ${screenMoney(s.spentToday, m.view)}.` : '', s.committed ? `Already promised in the next ${s.days} days: ${screenMoney(s.committed, m.view)}.` : ''],
     'From your balance, less what you already promised for the next 30 days, spread over them.');
+}
+
+/** The sentence on Today's first card, and who could close the gap. Out loud, whole pesos and no marks. */
+function coverAnswer(a: Asked, today: string, c: Cover | undefined): Answer {
+  if (!c || c.state === 'start') return answer(a, today, 'That could not be worked out just now.', 'That could not be worked out just now.', [], null, true);
+  if (c.state === 'nobill') return answer(a, today, 'No bill to check.', 'I know of no bill in the next thirty days. Add your next one and I can tell you.', [`You have ${screenMoney(c.balance, c.currency)}.`], null, true);
+  const from = 'From your balance and every bill you have coming up. Money not paid to you yet is not in it.';
+  const what = `${billsWords(c)} ${onDay(c.on!, today)}`;
+  if (c.state === 'covered') {
+    const title = coverTitle(c);
+    return answer(a, today, title, `Yes. ${title.replace(/^./, (x) => x.toLowerCase())} You will have ${spokenMoney(c.left, c.currency)} left after it.`, [afterLine(c) ?? ''], from);
+  }
+  return answer(a, today, coverTitle(c), `Not yet. You are ${spokenMoney(Math.ceil(c.short), c.currency)} short for ${what}.${c.who.length ? ` ${c.who.map((d) => `${d.name} owes you ${spokenMoney(d.own?.amount ?? d.amount, d.own?.currency ?? c.currency)}`).join(', and ')}.` : ''}`,
+    [beforeLine(c) ?? '', whoLine(c) ?? ''], from);
+}
+
+function owedAnswer(a: Asked, today: string, o: BookMonthIn['owed']): Answer {
+  if (!o?.ready) return answer(a, today, 'Debts could not be read just now.', 'Debts could not be read just now.', [], null, true);
+  const inn = o.lines.filter((l) => l.direction === 'in');
+  const out = o.lines.filter((l) => l.direction === 'out');
+  const say = (l: OwedLine) => `${l.name} ${screenMoney(l.left, l.currency)}${l.late > 0 ? `, ${plural(l.late, 'day')} late` : ''}`;
+  const you = out.length ? [`You owe: ${out.map(say).join(' · ')}.`] : [];
+  const from = 'From the debts on your Money tab, less what has been paid.';
+  if (!inn.length) return answer(a, today, 'Nobody on your list owes you money.', `Nobody on your list owes you money.${out.length ? ` You owe ${out.map((l) => `${l.name} ${spokenMoney(l.left, l.currency)}`).join(', ')}.` : ''}`, you, from);
+  return answer(a, today, `${inn.length === 1 ? `${inn[0].name} owes you ${screenMoney(inn[0].left, inn[0].currency)}` : `${inn.length} people owe you money`}`,
+    `${inn.map((l) => `${l.name} owes you ${spokenMoney(l.left, l.currency)}${l.late > 0 ? `, ${plural(l.late, 'day')} late` : ''}`).join('. ')}.`,
+    [...(inn.length > 1 || inn[0].late > 0 ? inn.map(say) : []), ...you], from);
 }
 
 /** ask.ts's five, said: its headline, and its rows under it. */

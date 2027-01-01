@@ -13903,3 +13903,78 @@ async function todayCardsSuite() {
 }
 
 todayCardsSuite().catch((e) => { console.error(e); process.exit(1); });
+
+/* ─── The talk button: what was said, and which of five things it is (talk.ts) ─── */
+import { TALK_SAY as tkSay, talkOf as tkOf } from '../../src/lib/copilot/talk';
+import { ASKED as tkAsked, answerAsked as tkAnswer, matchAsked as tkMatch, type AskedId as TkId, type BookMonthIn as TkBook } from '../../src/lib/copilot/asked';
+import type { Cover as TkCover } from '../../src/lib/copilot/money/cover';
+import type { OwedLine as TkOwed } from '../../src/lib/copilot/money/owed';
+
+async function talkSuite() {
+  const c = { today: '2027-01-01', categories: { out: ['Coffee', 'Groceries', 'Housing'], in: ['Client'] } };
+  const kind = (said: string) => tkOf(said, c).kind;
+
+  /* 1. Sleep, said the ways people say it — and a question about sleep is not an answer to one. */
+  for (const [said, slept] of [
+    ['I slept badly', 'bad'], ['slept terribly', 'bad'], ["I didn't sleep", 'bad'], ['bad night', 'bad'], ['I barely slept badly last night', 'bad'],
+    ['slept ok', 'ok'], ['I slept fine', 'ok'], ['slept well', 'well'], ['I slept really good', 'well'], ['slept like a baby', 'well'],
+  ] as const) assert.deepEqual(tkOf(said, c), { kind: 'sleep', slept }, said);
+  assert.notEqual(kind('how did I sleep well this week?'), 'sleep');
+
+  /* 2. Money owed: who, how much, and which way round. */
+  assert.deepEqual(tkOf('Marco owes me 1,200', c), { kind: 'debt', direction: 'in', name: 'Marco', amount: '1200', currency: null });
+  assert.deepEqual(tkOf('my client marco still owes me 1200 pesos', c), { kind: 'debt', direction: 'in', name: 'Marco', amount: '1200', currency: 'PHP' });
+  assert.deepEqual(tkOf('I owe Juan 500', c), { kind: 'debt', direction: 'out', name: 'Juan', amount: '500', currency: null });
+  assert.deepEqual(tkOf('I owe 500 to Juan Dela Cruz', c), { kind: 'debt', direction: 'out', name: 'Juan Dela Cruz', amount: '500', currency: null });
+  assert.equal((tkOf('Ana owes me money', c) as { amount: string }).amount, '', 'no figure said is none filled in');
+  for (const said of ['who owes me money?', 'who owes me', 'does anyone owe me money?']) assert.notEqual(kind(said), 'debt', `"${said}" names nobody`);
+
+  /* 3. Something to test, without the words around it. */
+  assert.deepEqual(tkOf('Test no coffee after 2', c), { kind: 'test', what: 'No coffee after 2' });
+  assert.deepEqual(tkOf('I want to try being in bed by 11 for 14 days', c), { kind: 'test', what: 'Being in bed by 11' });
+  assert.notEqual(kind('is my test working?'), 'test');
+
+  /* 4. Questions before money, and money only when it is plainly that. */
+  for (const said of ['Can I pay rent?', 'can I cover my next bill', 'who owes me money', 'how much did I spend this week', 'can I spend 500 today?']) assert.equal(kind(said), 'question', said);
+  const coffee = tkOf('coffee 115', c);
+  assert.ok(coffee.kind === 'money' && coffee.move.amount === '115' && coffee.move.category === 'Coffee');
+  assert.equal(kind('paid rent 5000'), 'money', 'a bill paid is a move, not a question about the bill');
+  for (const said of ['Maria said yes to the proposal', '', '   ']) assert.equal(kind(said), 'other', said);
+  // Every example the sheet shows is one it takes.
+  assert.deepEqual(tkSay.map(kind), ['money', 'debt', 'sleep', 'test']);
+
+  /* 5. The two money questions, matched and answered from the book's own figures. */
+  for (const [said, id] of [
+    ['can I pay rent', 'cover'], ['will I be short', 'cover'], ['can I cover my next bill', 'cover'], ['do I have enough for rent', 'cover'], ['when is my next bill', 'cover'],
+    ['who owes me money', 'owed'], ['how much does Marco owe me', 'owed'], ["who hasn't paid me", 'owed'], ['what do I owe', 'owed'],
+    ['can I afford a coffee', 'safe'], ['how much did I spend on rent this month', 'spent'],
+  ] as const) assert.equal(tkMatch(said)?.id, id, said);
+  const cover: TkCover = {
+    state: 'short', currency: 'PHP', today: c.today, balance: 3009.75, on: '2027-01-03', bills: [{ name: 'Rent', amount: 5000, owed: false, overdue: null }],
+    before: { count: 0, amount: 0 }, short: 1990.25, left: 0, later: { count: 0, last: null }, who: [{ id: 'd1', name: 'Marco', amount: 2400, own: null, due: null }], stillShort: 0, spentToday: 0,
+  };
+  const debt = { id: 'd1', direction: 'in', name: 'Marco', left: 2400, total: 2400, currency: 'PHP', late: 3 } as unknown as TkOwed;
+  const book = (x: Partial<TkBook>): TkBook[] => [{
+    month: '2027-01', view: 'PHP', ready: true, notReady: null, started: true, days: [], unlabelled: 0, missing: null, balance: { shown: 3009.75 }, safe: null, safeShown: null, categories: c.categories, cover, owed: { ready: true, lines: [debt] }, ...x,
+  }];
+  const ask = (id: TkId, x: Partial<TkBook> = {}) => tkAnswer({ id, period: null, about: null, by: 'rules' }, { today: c.today, timezone: 'Asia/Manila', book: book(x) });
+  const short = ask('cover');
+  assert.equal(short.say, 'Not yet. You are 1,991 pesos short for rent on Sunday. Marco owes you 2,400 pesos.');
+  assert.ok(!short.thin && short.title.includes('₱1,991'), 'rounded up: told ₱1,990 and short a peso is still short');
+  const ok = ask('cover', { cover: { ...cover, state: 'covered', short: 0, left: 1009.75, balance: 6009.75, who: [] } });
+  assert.match(ok.say, /^Yes\. .*You will have 1,010 pesos left after it\.$/);
+  assert.ok(ask('cover', { cover: { ...cover, state: 'nobill', bills: [], on: null } }).thin, 'no bill known is not "covered"');
+  assert.ok(ask('cover', { cover: undefined }).thin, 'a book read before the sum existed is said, not guessed');
+  assert.equal(ask('owed').say, 'Marco owes you 2,400 pesos, 3 days late.');
+  assert.equal(ask('owed', { owed: { ready: true, lines: [] } }).title, 'Nobody on your list owes you money.');
+  assert.ok(ask('owed', { owed: { ready: false, lines: [] } }).thin, 'debts that could not be read are not "nobody"');
+  assert.equal(tkAsked.cover.q, 'Can I cover my next bill?');
+
+  /* 6. Hearing is never logging: the sheet keeps a move only from its own button. */
+  const { readFileSync } = await import('node:fs');
+  const sheet = readFileSync('src/app/copilot/_components/v2/TalkSheet.tsx', 'utf8');
+  assert.equal(sheet.match(/outbox\.log\(/g)?.length, 1);
+  assert.match(sheet, /onClick=\{\(\) => void log\(m, shown\.currency\)\}/);
+  console.log('copilot-core: talk checks passed');
+}
+talkSuite().catch((e) => { console.error(e); process.exit(1); });

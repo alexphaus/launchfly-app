@@ -29,7 +29,7 @@ import { canSpeak, useSpeech } from './v2/Speak';
 import { useVoice } from './v2/VoiceLog';
 import { IconMic } from './v2/icons2';
 
-const MONEY: AskedId[] = ['spent', 'received', 'safe', 'balance'];
+const MONEY: AskedId[] = ['spent', 'received', 'safe', 'balance', 'cover', 'owed'];
 const SERVER: AskedId[] = ['segments', 'drafts', 'calls', 'stood_down', 'worth'];
 
 /** Everything an answer is counted from that the home already holds, read the way the screens read it. */
@@ -74,6 +74,17 @@ async function bookMonths(months: string[]): Promise<BookMonthIn[] | string> {
   }
 }
 
+/** One matched question, counted: the same answer on this sheet and on the talk button's (v2/TalkSheet.tsx). `answers` loads ask.ts's five, for a question that is one of them. */
+export async function countAsked(a: Asked, home: HomeData, d: Derived, answers: () => Promise<AskAnswer[] | string>): Promise<Answer> {
+  const input = homeInput(home, d);
+  if (MONEY.includes(a.id)) {
+    const span = a.id === 'spent' || a.id === 'received' ? spanOf(a.period ?? ASKED[a.id].period!, input.today) : { from: input.today, to: input.today };
+    input.book = await bookMonths(monthsOf(span));
+  }
+  if (SERVER.includes(a.id)) input.answers = await answers();
+  return answerAsked(a, input);
+}
+
 export default function AskSheet({ home, heard, actions }: { home: HomeData; heard?: string; actions: Actions }) {
   const d = useDerived(home);
   const speech = useSpeech();
@@ -115,14 +126,8 @@ export default function AskSheet({ home, heard, actions }: { home: HomeData; hea
   /** Counts one matched question from the rows, and says it when it was asked aloud. */
   const count = async (a: Asked, aloud: boolean, mine: number) => {
     setBusy('counting');
-    const input = homeInput(home, d);
-    if (MONEY.includes(a.id)) {
-      const span = a.id === 'spent' || a.id === 'received' ? spanOf(a.period ?? ASKED[a.id].period!, input.today) : { from: input.today, to: input.today };
-      input.book = await bookMonths(monthsOf(span));
-    }
-    if (SERVER.includes(a.id)) input.answers = await loadAnswers();
+    const out = await countAsked(a, home, d, loadAnswers);
     if (mine !== seq.current) return;
-    const out = answerAsked(a, input);
     setAnswer(out);
     setBusy(null);
     if (aloud && canSpeak()) speech.speak(out.say);

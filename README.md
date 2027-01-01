@@ -1,25 +1,35 @@
-My #1 Goal for Launchfly is getting 10 businesses to $1000 in real revenue.
+# Copilot
 
-Launchfly is a platform that lets anyone launch a real, revenue-generating online business in under 30 minutes using AI. It doesn’t just build landing pages — it creates products, finds customers, runs marketing, optimizes offers, and collects payments, all automatically.
+A phone app for people who work for themselves. It decides the next move with
+the work already done, tests what sells, and shows how long the money lasts.
 
-The key differentiator: It guarantees users get their first $1,000 or we work for free. We make money only when they do.
+It lives at **`/copilot2`** and has three tabs, with You behind the avatar:
 
-### Our Strategic Vision:
-- Remove 100% of friction from starting an online business
-- Focus on outcomes (sales), not features (tools)
-- Use AI to do all the work (sales, outreach, conversion)
-- Monetize via revenue share and paid upgrades
-- Prioritize conversion and trust over complexity or polish
+| Tab | What it answers |
+| --- | --- |
+| **Decide** | What needs a decision from me now? One card at a time. |
+| **System** | What am I testing, and is it working? |
+| **Money** | What do I have, what do I owe, how long does it last? |
 
-### Key Landing Page Promises to Fulfill:
-- “First sale under 48 hours or we pay you”
-- “Make at least $1000 in your first 60 days or we work for free until you do”
-- “Launch in 30 minutes, no skills needed”
-- “AI creates products or sourcing”
-- “AI suggests best marketing strategies and implement them”
-- “AI finds and converts customers 24/7”
-- “AI handles all conversations”
-- “Zero work after setup”
-- “4,127 businesses built, $2.3M generated”
+**Everything else in this repo is deprecated.** It began as Launchfly, an AI
+website and store builder that nobody uses any more. That code is still here and
+still builds, but it is not the product. [DEPRECATED.md](DEPRECATED.md) says
+which is which.
 
-Now, when I ask for anything (features, fixes, architecture, etc), respond as if you’re a **senior product + growth engineer** whose job is to bring this landing page’s promises to life through real systems that make money for users.
+## Where to read
+
+- [CLAUDE.md](CLAUDE.md): how to work here, check a change and deploy it.
+- [docs/COPILOT.md](docs/COPILOT.md): how it works. Read before changing it.
+- [docs/DIRECTION.md](docs/DIRECTION.md): what it is for and what it will not do.
+  Last revised September 2026.
+
+## Run it
+
+Node 22, and an `.env.local` with the keys.
+
+```bash
+npm install
+npm run dev   # then open http://localhost:3000/copilot2
+```
+
+Those keys reach the real database: see CLAUDE.md before testing anything that saves.

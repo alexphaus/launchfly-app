@@ -237,6 +237,8 @@ html:has(.cp-root), body:has(.cp-root) { background: #E9E6DD; overflow-x: hidden
 /* A rung reached on the Path. Here, not with the calm theme's rules: a keyframe's
    steps are not selectors and cannot carry its scope, and the name is used only
    from inside it. */
+/* A card dealt on Today. */
+@keyframes cp2-deal { from { transform: translateY(14px); opacity: 0; } }
 @keyframes cp2-plan-turn { to { transform: rotate(360deg); } }
 @keyframes cp2-bk-turn { from { transform: translateX(var(--turn)); opacity: 0.3; } to { transform: none; opacity: 1; } }
 @keyframes cp2-stream-pop { from { transform: scale(0.6); opacity: 0; } 60% { transform: scale(1.06); opacity: 1; } to { transform: none; } }
@@ -1072,18 +1074,6 @@ html:has(.cp-root[data-theme="soft"]), body:has(.cp-root[data-theme="soft"]) { b
   --warn-tint: rgba(214, 158, 46, 0.15);
   --bad: #A85F2E;
   --bad-tint: rgba(194, 112, 61, 0.11);
-}
-
-/* ── Nav: six tabs in the pill, with the one count that is an ask. Six fit
-      at 390px on this padding, measured in a browser: 27px to 363px inside a
-      pill that runs 16px to 374px. ───────────────────────────────────────── */
-.cp-root[data-theme="soft"] .cp2-nav { left: 16px; right: 16px; padding: 9px 8px; }
-.cp-root[data-theme="soft"] .cp2-nav button { padding: 6px 12px; gap: 4px; font-size: 10.5px; }
-.cp-root[data-theme="soft"] .cp2-navicon { position: relative; display: inline-flex; }
-.cp-root[data-theme="soft"] .cp2-badge {
-  position: absolute; top: -5px; right: -10px; min-width: 16px; height: 16px; padding: 0 4px;
-  border-radius: 999px; background: var(--blue); color: #fff; font-style: normal;
-  font-size: 9.5px; font-weight: 700; line-height: 16px; text-align: center; box-shadow: 0 0 0 2px var(--surface);
 }
 
 /* ── Rows: the unit below the call. One line of weight each, so nothing
@@ -2704,17 +2694,6 @@ html:has(.cp-root[data-theme="soft"]), body:has(.cp-root[data-theme="soft"]) { b
 .cp-root[data-theme="soft"] .cp2-er-wkind.person { background: var(--warn-tint); color: var(--warn); }
 .cp-root[data-theme="soft"] .cp2-er-wkind.robot { background: var(--line); color: var(--ink); }
 
-/* ── You, in the header's corner (v2/CopilotApp2.tsx) ─────────────────────
-   You is a screen the avatar opens, not a tab: the person's initial beside the
-   mic on every tab, blue while You is the screen open. */
-.cp-root[data-theme="soft"] .cp2-me-btn {
-  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; padding: 0;
-  border: 0; border-radius: 50%; background: var(--surface); box-shadow: var(--shadow-sm); color: var(--ink);
-  font-family: var(--display); font-size: 16px; font-weight: 800; cursor: pointer;
-}
-.cp-root[data-theme="soft"] .cp2-me-btn svg { width: 19px; height: 19px; }
-.cp-root[data-theme="soft"] .cp2-me-btn.on { background: var(--blue); color: #fff; }
-
 /* ── Decide (v2/SwipeTab.tsx, lib/copilot/decide.ts) ──────────────────────
    Under the same header as every tab. Over the pile, the chips that choose what
    it deals and the door to everyone already written to; on each card, what it
@@ -2851,3 +2830,277 @@ html:has(.cp-root[data-theme="soft"]), body:has(.cp-root[data-theme="soft"]) { b
 .cp-root[data-theme="soft"] .cp2-sy-got { font-size: 12.5px; font-weight: 700; color: var(--muted); }
 .cp-root[data-theme="soft"] .cp2-sy-got.passed { color: var(--ai); }
 .cp-root[data-theme="soft"] .cp2-sy-when { font-size: 12px; line-height: 1.4; color: var(--dim); }
+
+/* ══ /copilot2, January 2027: Today, Money, You ═════════════════════════════
+   One look for the whole app, hung on .cp2-root (copilot2/layout.tsx) so that
+   /lifeos, which wears the same soft theme, does not move. It comes last and
+   its selectors weigh the same as the ones above, so it wins by order.
+
+   First the shared pieces — type, cards, buttons, fields, sheets — which carry
+   the older screens with them; then what is new. Body text is 16px and nothing a
+   person has to read is under 13: the old screens were set at 11 and 12, and
+   their owner read them at arm's length on a bus. */
+.cp2-root[data-theme="soft"] {
+  --muted: #5B6075;
+  --dim: #676C82;
+  --tint: #E3E7FA;
+  --tint-ink: #3A4CB3;
+  --line: #EBEEF5;
+  --track: #E4E8F1;
+  --needs: #A0531F;
+  --good: #1F5A4D;
+  --good-tint: #D6EAE4;
+  --bad-ink: #8A4518;
+  --bad-wash: #F6E4DA;
+  /* A chip on the page is white; on a card or a sheet it is the page's colour. */
+  --chip: #FFFFFF;
+  --dock: calc(116px + env(safe-area-inset-bottom));
+  font-size: 16px; line-height: 1.45;
+}
+.cp2-root[data-theme="soft"] .cp-frame { --bad: #A0531F; --bad-tint: #F6E4DA; }
+.cp2-root[data-theme="soft"] :is(button, a, input, textarea, select, h1):focus-visible { outline: 3px solid #9DABF0; outline-offset: 2px; }
+.cp2-root[data-theme="soft"] h1:focus { outline: none; }
+
+/* ── The top of every screen: its name, and one thing said beside it ──────── */
+.cp2-root[data-theme="soft"] .cp-header { align-items: center; padding: calc(26px + env(safe-area-inset-top)) 20px 14px; min-height: 84px; }
+.cp2-root[data-theme="soft"] .cp-header h1 { font-size: 26px; line-height: 1.2; letter-spacing: -0.5px; }
+.cp2-root[data-theme="soft"] .cp-header p { font-size: 14px; }
+.cp2-root[data-theme="soft"] .cp-header-right { flex: none; }
+.cp2-root[data-theme="soft"] .cp2-top .cp2-header-text { flex: 1; }
+.cp2-root[data-theme="soft"] .cp2-count { font-size: 15px; color: var(--muted); white-space: nowrap; }
+.cp2-root[data-theme="soft"] .cp-header .cp2-lasts { min-height: 44px; font-size: 15px; color: var(--muted); text-align: right; }
+.cp2-root[data-theme="soft"] .cp2-back { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-left: -10px; border-radius: 50%; color: var(--ink); }
+.cp2-root[data-theme="soft"] .cp2-back svg { width: 24px; height: 24px; }
+.cp2-root[data-theme="soft"] .cp-content { padding-bottom: var(--dock); }
+
+/* ── The dock: three words and the button to talk to ──────────────────────── */
+.cp2-root[data-theme="soft"] .cp2-dock { position: absolute; z-index: 20; left: 20px; right: 20px; bottom: calc(24px + env(safe-area-inset-bottom)); display: flex; gap: 12px; pointer-events: none; }
+.cp2-root[data-theme="soft"] .cp2-dock > * { pointer-events: auto; }
+.cp2-root[data-theme="soft"] .cp2-tabs { flex: 1; min-width: 0; height: 68px; display: flex; align-items: center; gap: 4px; padding: 0 10px; border-radius: 34px; background: var(--surface); box-shadow: 0 14px 34px rgba(20, 25, 45, 0.16); }
+.cp2-root[data-theme="soft"] .cp2-tabs button { flex: 1; height: 48px; border-radius: 24px; font-family: var(--display); font-size: 15px; font-weight: 600; color: var(--muted); }
+.cp2-root[data-theme="soft"] .cp2-tabs button.active { background: var(--tint); color: var(--tint-ink); }
+.cp2-root[data-theme="soft"] .cp2-mic { flex: none; width: 68px; height: 68px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--blue); color: #fff; box-shadow: var(--lift); }
+.cp2-root[data-theme="soft"] .cp2-mic svg { width: 26px; height: 26px; }
+.cp2-root[data-theme="soft"] :is(.cp2-mic, .cp2-go, .cp2-tabs button, .cp2-chip, .cp-btn):active { transform: scale(0.97); }
+
+/* ── The shared pieces ────────────────────────────────────────────────────── */
+.cp2-root[data-theme="soft"] .cp-section { font-family: var(--display); font-size: 17px; letter-spacing: -0.2px; text-transform: none; color: var(--ink); padding: 22px 24px 10px; }
+.cp2-root[data-theme="soft"] .cp-section .link { font-size: 14px; }
+.cp2-root[data-theme="soft"] :is(.cp-card, .cp-list, .cp-composer, .cp-empty, .cp-tell) { margin-left: 20px; margin-right: 20px; }
+.cp2-root[data-theme="soft"] .cp-tell { width: calc(100% - 40px); }
+.cp2-root[data-theme="soft"] :is(.cp-tell .t, .cp-option .ct) { font-size: 16px; }
+.cp2-root[data-theme="soft"] :is(.cp-tell .s, .cp-option .cs, .cp-help, .cp-note, .cp-empty, .cp-error, .cp-status-line) { font-size: 14px; line-height: 1.45; color: var(--muted); }
+.cp2-root[data-theme="soft"] .cp-error { background: var(--bad-wash); color: var(--bad-ink); }
+.cp2-root[data-theme="soft"] .cp-empty { background: var(--surface); }
+.cp2-root[data-theme="soft"] .cp-composer textarea { font-size: 16px; }
+.cp2-root[data-theme="soft"] .cp-composer .hint { font-size: 13px; }
+.cp2-root[data-theme="soft"] .cp-kv { font-size: 15px; }
+.cp2-root[data-theme="soft"] .cp-btn { min-height: 44px; padding: 10px 18px; font-family: var(--display); font-size: 15px; transition: transform .12s ease; }
+.cp2-root[data-theme="soft"] .cp-btn.sm { min-height: 40px; padding: 8px 14px; font-size: 14px; }
+.cp2-root[data-theme="soft"] .cp-btn.block { min-height: 54px; padding: 12px 20px; font-size: 16px; }
+.cp2-root[data-theme="soft"] .cp-btn-row { flex-wrap: wrap; }
+.cp2-root[data-theme="soft"] .cp-fchip { min-height: 40px; font-size: 14px; }
+.cp2-root[data-theme="soft"] .cp-label { font-size: 14px; font-weight: 600; }
+.cp2-root[data-theme="soft"] :is(.cp-input, .cp-input.sm) { min-height: 50px; border: 1px solid transparent; border-radius: 18px; font-size: 16px; box-shadow: none; }
+.cp2-root[data-theme="soft"] .cp-input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--tint); }
+.cp2-root[data-theme="soft"] .cp-textlink { font-size: 15px; }
+.cp2-root[data-theme="soft"] .cp-banner { font-size: 14px; margin: 4px 20px 12px; }
+.cp2-root[data-theme="soft"] .cp-toast { bottom: calc(106px + env(safe-area-inset-bottom)); padding: 14px 20px; border-radius: 22px; font-size: 15px; line-height: 1.4; }
+
+/* A sheet is white with the page's colour inside it: the two swap, so every
+   card, row and field in every sheet turns over without a rule of its own. */
+.cp2-root[data-theme="soft"] .cp-sheet {
+  --bg: #FFFFFF; --surface: #EEF1F7; --chip: #EEF1F7; --line: #DEE3EE; --track: #DEE3EE;
+  --shadow: 0 0 0 transparent; --shadow-sm: 0 0 0 transparent;
+  border-radius: 28px 28px 0 0; padding: 14px 24px calc(28px + env(safe-area-inset-bottom));
+}
+/* A closed sheet waits just under the frame: its shadow showed along the foot of
+   every screen, four deep, and its fields could still be reached with Tab. */
+.cp2-root[data-theme="soft"] .cp-sheet:not(.open) { visibility: hidden; box-shadow: none; transition: transform .3s cubic-bezier(.16, 1, .3, 1), visibility 0s .3s; }
+.cp2-root[data-theme="soft"] .cp-sheet h3 { font-size: 24px; line-height: 1.22; letter-spacing: -0.4px; margin-bottom: 8px; }
+.cp2-root[data-theme="soft"] .cp-sheet .desc { font-size: 15px; line-height: 1.5; }
+.cp2-root[data-theme="soft"] .cp-sheet :is(.cp-option.active, .cp-btn.primary) { color: #fff; }
+.cp2-root[data-theme="soft"] .cp-sheet .cp2-bk-seg > .on { background: #fff; }
+
+/* ── Money, in the same hand ──────────────────────────────────────────────── */
+.cp2-root[data-theme="soft"] .cp2-bk-top { margin-top: 4px; border-radius: 28px; padding: 22px 24px 20px; }
+.cp2-root[data-theme="soft"] .cp2-bk-lbl { font-size: 15px; font-weight: 400; }
+.cp2-root[data-theme="soft"] .cp2-bk-bal { font-size: 38px; letter-spacing: -1px; }
+.cp2-root[data-theme="soft"] .cp2-bk-sub { font-size: 14px; }
+.cp2-root[data-theme="soft"] .cp2-bk-safe { min-height: 32px; font-size: 15px; }
+.cp2-root[data-theme="soft"] :is(.cp2-bk-safe.over, .cp2-owed .cp2-bk-line .s.late, .cp2-bk-unsent.refused .s) { color: var(--needs); }
+.cp2-root[data-theme="soft"] .cp2-bk-seg > :is(button, select) { min-height: 36px; font-size: 14px; padding-left: 13px; padding-right: 13px; }
+.cp2-root[data-theme="soft"] .cp2-bk-seg > select.on { padding-right: 24px; }
+.cp2-root[data-theme="soft"] .cp2-bk-seg.sm > button { min-height: 36px; padding: 5px 11px; font-size: 13.5px; }
+.cp2-root[data-theme="soft"] .cp2-bk-seg.wide > button { min-height: 44px; font-size: 15px; }
+.cp2-root[data-theme="soft"] .cp2-bk-bar { margin: 10px 20px 0; gap: 6px; }
+.cp2-root[data-theme="soft"] .cp2-bk-month b { font-family: var(--display); font-size: 15px; }
+.cp2-root[data-theme="soft"] .cp2-bk-month button { width: 34px; height: 40px; font-size: 24px; }
+.cp2-root[data-theme="soft"] .cp2-bk-totals { margin-top: 8px; font-size: 14px; }
+.cp2-root[data-theme="soft"] .cp2-bk-dayhead { padding: 20px 24px 8px; font-size: 15px; }
+.cp2-root[data-theme="soft"] .cp2-bk-line { min-height: 64px; }
+.cp2-root[data-theme="soft"] .cp2-bk-line :is(.t, .amt b) { font-size: 16px; }
+/* Two lines before it is cut: at a size a person can read, "Sun 3 Jan · Housing · monthly" is longer than one. */
+.cp2-root[data-theme="soft"] .cp2-bk-line .s { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; font-size: 14px; }
+.cp2-root[data-theme="soft"] .cp2-bk-ico { width: 40px; height: 40px; border-radius: 14px; }
+.cp2-root[data-theme="soft"] .cp2-bk-export { font-size: 14px; margin-left: 24px; }
+.cp2-root[data-theme="soft"] .cp2-bk-grid .wd { font-size: 12px; }
+.cp2-root[data-theme="soft"] .cp2-bk-grid .cell .d { font-size: 14px; }
+.cp2-root[data-theme="soft"] .cp2-bk-grid .cell .v { font-size: 11.5px; }
+.cp2-root[data-theme="soft"] .cp2-bk-calhead { font-size: 14px; }
+.cp2-root[data-theme="soft"] .cp2-bk-msg p { font-size: 16px; line-height: 1.5; }
+.cp2-root[data-theme="soft"] .cp2-bk-h { font-size: 20px; }
+.cp2-root[data-theme="soft"] .cp2-owed-none { font-size: 15px; }
+/* The mic is the blue one now, so the + that stands over it is not: two blue circles read as one control. */
+.cp2-root[data-theme="soft"] .cp2-bk-fab { right: 26px; bottom: calc(106px + env(safe-area-inset-bottom)); width: 56px; height: 56px; background: var(--surface); color: var(--blue); box-shadow: 0 10px 26px rgba(20, 25, 45, 0.18); }
+.cp2-root[data-theme="soft"] .cp2-booking .cp-content { padding-bottom: calc(180px + env(safe-area-inset-bottom)); }
+.cp2-root[data-theme="soft"] .cp2-pad-chips .cp-fchip { font-size: 14px; }
+.cp2-root[data-theme="soft"] .cp2-pad-conv { font-size: 14px; }
+.cp2-root[data-theme="soft"] :is(.cp2-pad-label.cp2-pad-over, .cp2-pad-del) { color: var(--needs); }
+.cp2-root[data-theme="soft"] .cp2-log .cp-content { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+.cp2-root[data-theme="soft"] .cp2-log .cp-capacity { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; }
+
+/* ── The older screens: the same sizes for a row and what is under it ─────── */
+.cp2-root[data-theme="soft"] .cp2-row-main .t { font-size: 16px; }
+.cp2-root[data-theme="soft"] .cp2-row-main .s { font-size: 14px; }
+.cp2-root[data-theme="soft"] :is(.cp2-more, .cp2-link, .cp2-lede) { font-size: 14px; }
+.cp2-root[data-theme="soft"] .cp-legal :is(p, li) { font-size: 16px; line-height: 1.55; }
+.cp2-root[data-theme="soft"] :is(.cp-login .sub, .cp-setup p, .cp-price-head p) { font-size: 16px; }
+.cp2-root[data-theme="soft"] .cp-setup a { color: var(--blue); font-weight: 600; }
+
+/* ── New: the small parts Today, You, the talk sheet and the first run share ─ */
+.cp2-root[data-theme="soft"] .cp2-go {
+  display: flex; align-items: center; justify-content: center; width: 100%; min-height: 54px; padding: 10px 20px; border-radius: 27px;
+  background: var(--blue); color: #fff; font-family: var(--display); font-size: 16px; font-weight: 600; line-height: 1.25; text-align: center; transition: transform .12s ease;
+}
+.cp2-root[data-theme="soft"] .cp2-go:disabled { opacity: 0.45; cursor: default; transform: none; }
+.cp2-root[data-theme="soft"] .cp2-go.alt { background: var(--tint); color: var(--tint-ink); }
+.cp2-root[data-theme="soft"] .cp2-quiet { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; font-size: 15px; font-weight: 600; color: var(--muted); text-align: center; }
+.cp2-root[data-theme="soft"] .cp2-tlink { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 600; color: var(--tint-ink); }
+.cp2-root[data-theme="soft"] .cp2-tlink.left { align-self: flex-start; margin: -8px 4px; }
+.cp2-root[data-theme="soft"] .cp2-acts { display: flex; flex-direction: column; gap: 4px; }
+.cp2-root[data-theme="soft"] .cp2-acts2 { display: flex; gap: 8px; }
+.cp2-root[data-theme="soft"] .cp2-two { display: flex; gap: 10px; }
+.cp2-root[data-theme="soft"] .cp2-two + .cp2-quiet { margin-top: 4px; }
+.cp2-root[data-theme="soft"] .cp2-go + .cp2-two { margin-top: 6px; }
+.cp2-root[data-theme="soft"] .cp2-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.cp2-root[data-theme="soft"] .cp2-chip { min-height: 44px; padding: 8px 16px; border: 0; border-radius: 22px; background: var(--chip); color: var(--ink); font-size: 15px; font-weight: 500; line-height: 1.3; text-align: left; }
+.cp2-root[data-theme="soft"] .cp2-chip.on { background: var(--tint); color: var(--tint-ink); font-weight: 600; }
+.cp2-root[data-theme="soft"] .cp2-date { max-width: 170px; }
+.cp2-root[data-theme="soft"] .cp2-kick { font-size: 14px; font-weight: 600; color: var(--muted); }
+.cp2-root[data-theme="soft"] .cp2-kick.needs { color: var(--needs); }
+.cp2-root[data-theme="soft"] .cp2-kick.ok { color: var(--good); }
+.cp2-root[data-theme="soft"] .cp2-kick.blue { color: var(--blue); }
+.cp2-root[data-theme="soft"] .cp2-small { font-size: 14px; color: var(--muted); }
+.cp2-root[data-theme="soft"] .cp2-small a { text-decoration: underline; text-underline-offset: 3px; }
+.cp2-root[data-theme="soft"] .cp2-bad { padding: 12px 16px; border-radius: 18px; background: var(--bad-wash); color: var(--bad-ink); font-size: 15px; }
+.cp2-root[data-theme="soft"] .cp2-strip { padding: 12px 16px; border-radius: 18px; background: var(--surface); color: var(--muted); font-size: 14px; line-height: 1.45; }
+.cp2-root[data-theme="soft"] .cp2-strip .cp2-tlink { min-height: 0; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.cp2-root[data-theme="soft"] .cp2-topline { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cp2-root[data-theme="soft"] .cp2-fields { display: flex; flex-direction: column; gap: 12px; }
+.cp2-root[data-theme="soft"] .cp2-flabel { display: block; font-size: 15px; color: var(--muted); }
+.cp2-root[data-theme="soft"] .cp2-field { width: 100%; min-height: 54px; padding: 12px 18px; border: 1.5px solid transparent; border-radius: 18px; background: var(--chip); color: var(--ink); font-size: 17px; outline: 0; }
+.cp2-root[data-theme="soft"] :is(.cp2-field, .cp2-amount input)::placeholder { color: #8B90A5; }
+.cp2-root[data-theme="soft"] :is(.cp2-field:focus, .cp2-amount:focus-within) { border-color: var(--blue); }
+.cp2-root[data-theme="soft"] .cp2-amount { display: flex; align-items: center; gap: 8px; min-height: 68px; padding: 6px 20px; border: 1.5px solid transparent; border-radius: 22px; background: var(--chip); font-family: var(--display); font-size: 30px; font-weight: 700; letter-spacing: -0.5px; }
+.cp2-root[data-theme="soft"] .cp2-amount > span { color: var(--muted); }
+.cp2-root[data-theme="soft"] .cp2-amount input { flex: 1; min-width: 0; width: 100%; border: 0; outline: 0; background: none; font: inherit; letter-spacing: inherit; }
+.cp2-root[data-theme="soft"] .cp2-tick { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 16px; }
+.cp2-root[data-theme="soft"] .cp2-tick input { width: 24px; height: 24px; accent-color: var(--blue); }
+.cp2-root[data-theme="soft"] .cp2-form { display: flex; flex-direction: column; gap: 14px; }
+.cp2-root[data-theme="soft"] .cp2-form :is(h3, .desc) { margin-bottom: 0; }
+.cp2-root[data-theme="soft"] .cp2-lastday { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 15px; }
+.cp2-root[data-theme="soft"] .cp2-lastday > div { flex: none; display: flex; gap: 8px; }
+
+/* ── Today ────────────────────────────────────────────────────────────────── */
+/* The card is as tall as the screen has room for: one thing, and nothing under it to scroll to. */
+.cp2-root[data-theme="soft"] .cp2-day { min-height: 100%; display: flex; flex-direction: column; gap: 16px; padding: 4px 20px 0; }
+.cp2-root[data-theme="soft"] .cp2-sleep { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 10px; font-size: 15px; }
+.cp2-root[data-theme="soft"] .cp2-sleep > div { display: flex; gap: 6px; }
+.cp2-root[data-theme="soft"] .cp2-sleep button { min-height: 44px; padding: 8px 15px; border-radius: 22px; background: var(--surface); box-shadow: var(--shadow-sm); font-size: 15px; font-weight: 600; }
+.cp2-root[data-theme="soft"] .cp2-tcard {
+  --chip: #EEF1F7;
+  flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 26px 24px 16px; border-radius: 28px; background: var(--surface); box-shadow: var(--shadow);
+  animation: cp2-deal .28s cubic-bezier(.16, 1, .3, 1);
+}
+.cp2-root[data-theme="soft"] .cp2-tcard h2 { font-family: var(--display); font-size: 28px; font-weight: 700; line-height: 1.22; letter-spacing: -0.6px; text-wrap: balance; }
+.cp2-root[data-theme="soft"] .cp2-tcard > .cp2-acts { margin-top: auto; padding-top: 8px; }
+.cp2-root[data-theme="soft"] .cp2-tcard.wait h2 { color: var(--muted); }
+.cp2-root[data-theme="soft"] .cp2-gap { display: flex; flex-direction: column; gap: 8px; }
+.cp2-root[data-theme="soft"] .cp2-gap .track { height: 14px; border-radius: 7px; background: #F3D9C8; overflow: hidden; }
+.cp2-root[data-theme="soft"] .cp2-gap .track i { display: block; height: 100%; border-radius: 7px; background: var(--blue); }
+.cp2-root[data-theme="soft"] .cp2-gap .ends { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--muted); }
+.cp2-root[data-theme="soft"] .cp2-bubble { display: block; width: 100%; flex: none; padding: 14px 16px; border: 1.5px solid transparent; border-radius: 18px 18px 18px 6px; background: #EEF1F7; color: var(--ink); font-size: 16px; line-height: 1.45; resize: none; outline: 0; overflow: hidden; }
+.cp2-root[data-theme="soft"] .cp2-bubble:focus { border-color: var(--blue); }
+.cp2-root[data-theme="soft"] .cp2-nbars { display: flex; flex-direction: column; gap: 14px; }
+.cp2-root[data-theme="soft"] .cp2-nbars .l { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; font-size: 15px; }
+.cp2-root[data-theme="soft"] .cp2-nbars i { display: block; height: 14px; border-radius: 7px; background: var(--blue); }
+.cp2-root[data-theme="soft"] .cp2-nbars i.two { background: #AEB8E8; }
+.cp2-root[data-theme="soft"] .cp2-done { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 12px; padding: 0 4px 24px; }
+.cp2-root[data-theme="soft"] .cp2-done h2 { font-family: var(--display); font-size: 32px; font-weight: 700; line-height: 1.2; letter-spacing: -0.8px; text-wrap: balance; }
+.cp2-root[data-theme="soft"] .cp2-done p { color: var(--muted); }
+/* After a bad night: dark, one thing, and the light goes up again tomorrow. */
+.cp2-root[data-theme="soft"] .cp2-tcard.dark { background: var(--ink); color: #fff; }
+.cp2-root[data-theme="soft"] .cp2-tcard.dark .cp2-kick { color: #FFC46B; }
+.cp2-root[data-theme="soft"] .cp2-tcard.dark :is(p, .cp2-small, .cp2-quiet) { color: #C3C7D6; }
+.cp2-root[data-theme="soft"] .cp2-tcard.dark .cp2-bubble { background: #2C3042; color: #fff; }
+.cp2-root[data-theme="soft"] .cp2-tcard.dark .cp2-go { background: #fff; color: var(--ink); }
+
+/* ── You: what works, what is being tested, what to stop ──────────────────── */
+.cp2-root[data-theme="soft"] .cp2-works { display: flex; flex-direction: column; gap: 16px; padding: 4px 20px 0; }
+.cp2-root[data-theme="soft"] .cp2-panel { --chip: #EEF1F7; display: flex; flex-direction: column; gap: 14px; padding: 22px 22px 20px; border-radius: 24px; background: var(--surface); box-shadow: var(--shadow); }
+.cp2-root[data-theme="soft"] .cp2-panel h2 { font-family: var(--display); font-size: 20px; font-weight: 700; line-height: 1.25; letter-spacing: -0.3px; }
+.cp2-root[data-theme="soft"] .cp2-panel p { font-size: 15px; color: var(--muted); }
+.cp2-root[data-theme="soft"] .cp2-links { border-radius: 24px; background: var(--surface); box-shadow: var(--shadow); overflow: hidden; }
+.cp2-root[data-theme="soft"] .cp-content > .cp2-links { margin: 0 20px; }
+.cp2-root[data-theme="soft"] .cp2-links > button { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 72px; padding: 14px 20px; text-align: left; }
+.cp2-root[data-theme="soft"] .cp2-links > button + button { border-top: 1px solid var(--line); }
+.cp2-root[data-theme="soft"] .cp2-links > button:active { background: #F7F8FB; }
+.cp2-root[data-theme="soft"] .cp2-links .main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cp2-root[data-theme="soft"] .cp2-links .main b { font-weight: 600; }
+.cp2-root[data-theme="soft"] .cp2-links .main span { font-size: 14px; color: var(--muted); }
+.cp2-root[data-theme="soft"] .cp2-links svg { flex: none; width: 18px; height: 18px; color: var(--dim); }
+.cp2-root[data-theme="soft"] .cp2-pill { flex: none; align-self: center; padding: 5px 12px; border-radius: 999px; background: var(--track); color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.cp2-root[data-theme="soft"] .cp2-form > .cp2-pill { align-self: flex-start; }
+.cp2-root[data-theme="soft"] .cp2-pill.works { background: var(--good-tint); color: var(--good); }
+.cp2-root[data-theme="soft"] .cp2-pill.testing { background: var(--tint); color: var(--tint-ink); }
+.cp2-root[data-theme="soft"] .cp2-pill.stop { background: var(--bad-wash); color: var(--bad-ink); }
+.cp2-root[data-theme="soft"] .cp2-marks { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 5px; }
+.cp2-root[data-theme="soft"] .cp2-marks i { aspect-ratio: 1; border-radius: 50%; background: var(--track); }
+.cp2-root[data-theme="soft"] .cp2-marks i.did { background: var(--blue); }
+.cp2-root[data-theme="soft"] .cp2-marks i.not { background: var(--surface); box-shadow: inset 0 0 0 2px #AEB8E8; }
+.cp2-root[data-theme="soft"] .cp2-marks i.open { background: #C9CFE0; }
+
+/* ── The talk sheet ───────────────────────────────────────────────────────── */
+.cp2-root[data-theme="soft"] .cp2-talk { display: flex; flex-direction: column; gap: 12px; }
+.cp2-root[data-theme="soft"] .cp2-talk h3 { font-size: 26px; margin-bottom: 0; }
+.cp2-root[data-theme="soft"] .cp2-talk .desc { margin-bottom: 0; }
+.cp2-root[data-theme="soft"] .cp2-talk .cp2-go { margin-top: 8px; }
+.cp2-root[data-theme="soft"] .cp2-heard { font-size: 16px; color: var(--muted); overflow-wrap: anywhere; }
+.cp2-root[data-theme="soft"] .cp2-type { display: flex; align-items: center; gap: 10px; }
+.cp2-root[data-theme="soft"] .cp2-type .cp2-field { flex: 1; min-width: 0; }
+.cp2-root[data-theme="soft"] .cp2-send { flex: none; min-width: 54px; height: 54px; padding: 0 16px; border-radius: 27px; background: var(--blue); color: #fff; font-family: var(--display); font-weight: 600; }
+.cp2-root[data-theme="soft"] .cp2-bigmic { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 54px; height: 54px; border-radius: 50%; background: var(--blue); color: #fff; }
+.cp2-root[data-theme="soft"] .cp2-bigmic svg { width: 24px; height: 24px; }
+.cp2-root[data-theme="soft"] .cp2-bigmic.on { align-self: center; width: 84px; height: 84px; margin: 18px 0 22px; }
+.cp2-root[data-theme="soft"] .cp2-bigmic.on svg { width: 32px; height: 32px; }
+.cp2-root[data-theme="soft"] .cp2-bigmic.on::after { content: ''; position: absolute; inset: -8px; border-radius: 50%; border: 2px solid var(--blue); animation: cp2-voice-ring 1.2s ease-out infinite; pointer-events: none; }
+.cp2-root[data-theme="soft"] .cp2-saylist { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 16px; }
+.cp2-root[data-theme="soft"] .cp2-asks { display: flex; flex-direction: column; gap: 8px; }
+.cp2-root[data-theme="soft"] .cp2-asks button { min-height: 50px; padding: 12px 18px; border-radius: 18px; background: var(--chip); font-size: 16px; text-align: left; }
+
+/* ── The first run ────────────────────────────────────────────────────────── */
+.cp2-root[data-theme="soft"] .cp2-start { flex: 1; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; padding: calc(28px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom)); }
+.cp2-root[data-theme="soft"] .cp2-start form { flex: 1; display: flex; flex-direction: column; gap: 16px; }
+.cp2-root[data-theme="soft"] .cp2-start h1 { font-family: var(--display); font-size: 30px; font-weight: 700; line-height: 1.18; letter-spacing: -0.7px; text-wrap: balance; }
+.cp2-root[data-theme="soft"] .cp2-start form > p { color: var(--muted); }
+.cp2-root[data-theme="soft"] .cp2-start .cp2-acts { margin-top: auto; padding-top: 12px; }
+.cp2-root[data-theme="soft"] .cp2-start form > .cp2-startsum { padding: 16px 18px; border-radius: 22px; background: var(--good-tint); color: var(--good); font-weight: 600; }
+.cp2-root[data-theme="soft"] .cp2-start form > .cp2-startsum.short { background: var(--bad-wash); color: var(--bad-ink); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cp2-root[data-theme="soft"] .cp2-tcard { animation: none; }
+  .cp2-root[data-theme="soft"] .cp-sheet:not(.open) { transition: none; }
+  .cp2-root[data-theme="soft"] .cp2-bigmic.on::after { animation: none; opacity: 0.5; }
+  .cp2-root[data-theme="soft"] :is(.cp2-mic, .cp2-go, .cp2-tabs button, .cp2-chip, .cp-btn):active { transform: none; }
+}

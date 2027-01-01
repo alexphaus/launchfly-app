@@ -13837,3 +13837,69 @@ async function daySuite() {
 }
 
 daySuite().catch((e) => { console.error(e); process.exit(1); });
+
+// ---------------------------------------------------------------- Today: three cards, then the end
+
+import { REST_KEY as tcRest, TODAY_MAX as tcMax, askedLine as tcAsked, countLabel as tcCount, lateMessage as tcLateMsg, lateTitle as tcLate, todayAll as tcAll, todayView as tcView, type TodayInput as TcInput } from '../../src/lib/copilot/todaycards';
+
+/** What is dealt, in what order, and that it ends. */
+async function todayCardsSuite() {
+  const today = '2027-01-06';
+  const cover = cvNext({
+    currency: 'PHP', today, balance: 4200, due: [{ on: '2027-01-08', amount: 5000, name: 'Rent' }], main: 'PHP', fx: { pairs: new Map() },
+    owed: [{ id: 'm', direction: 'in', counterparty: 'Marco', amount: 1200, currency: 'PHP', due_on: null }],
+  });
+  const ana = { id: 'a', direction: 'in' as const, name: 'Ana Cruz', currency: 'PHP', total: 900, paid: 0, left: 900, due: '2026-12-28', late: 9, note: null, shown: 900 };
+  const test = { id: 'test-one', what: 'In bed by 11', state: 'testing' as const, on: '2027-01-04', days: 14, checks: {}, ended: null, said: false };
+  const pattern = { key: 'sleep_spend' as const, title: 'x', bars: [], days: 24, test: 'In bed by 11' };
+  const day = dyEmpty(today);
+  const i = (more: Partial<TcInput> = {}): TcInput => ({ today, cover, owed: [ana], day: { ...day, tests: [test] }, noticed: pattern, gone: [], ...more });
+
+  /* 1. Money first, never more than three, and the rest wait for a day with room. */
+  assert.equal(tcMax, 3);
+  assert.deepEqual(tcAll(i()).map((c) => c.kind), ['money', 'check', 'late']);
+  assert.deepEqual(tcAll(i({ day })).map((c) => c.kind), ['money', 'late', 'noticed']);
+  assert.deepEqual(tcAll(i({ cover: null, owed: [], noticed: null, day })), [], 'no book read: no card about money, and no guess at one');
+
+  /* 2. One at a time, then the end. */
+  const start = tcView(i());
+  assert.equal(tcCount(start), '3 cards');
+  const keys = start.cards.map((c) => c.key);
+  assert.equal(tcCount(tcView(i({ gone: keys.slice(0, 2) }))), 'Last card');
+  const done = tcView(i({ gone: keys }));
+  assert.deepEqual([done.cards.length, tcCount(done), done.had], [0, 'All done', true]);
+  // Answered is answered until the question changes: a coffee moves the figure, a new gap is a new card.
+  const coffee = { ...cover, short: 930, balance: 4070 };
+  assert.ok(!tcView(i({ cover: coffee, gone: keys })).cards.length);
+  assert.equal(tcView(i({ cover: { ...cover, on: '2027-01-07' }, gone: keys })).cards[0]?.kind, 'money');
+
+  /* 3. A bad night is one card, whatever else waits; a good one is not. */
+  const bad = tcView(i({ day: { ...day, tests: [test], sleep: { [today]: 'bad' } } }));
+  assert.deepEqual([bad.rest, bad.cards.length, bad.waiting, tcCount(bad)], [true, 1, 2, '1 card']);
+  assert.equal(tcView(i({ gone: [tcRest], day: { ...day, sleep: { [today]: 'bad' } } })).cards.length, 0);
+  assert.equal(tcView(i({ day: { ...day, sleep: { [today]: 'ok' } } })).rest, false);
+  assert.equal(tcView(i({ day: { ...day, sleep: { '2027-01-05': 'bad' } } })).rest, false, 'last night, not the one before');
+
+  /* 4. Somebody already asked is asked about, not asked again; and after a week they can be. */
+  const askedOn = (on: string) => tcAll(i({ day: { ...day, asked: [{ debt: 'm', name: 'Marco', on }] } }))[0];
+  const a = askedOn('2027-01-05');
+  assert.ok(a.kind === 'money' && a.asked?.debtor.id === 'm');
+  assert.equal(tcAsked('Marco Reyes', '2027-01-05', today), 'You asked Marco yesterday.');
+  const old = askedOn('2026-12-20');
+  assert.ok(old.kind === 'money' && !old.asked);
+
+  /* 5. The one on the first card is not dealt again as late, and what the person owes is never dealt as owed to them. */
+  const withAna = { ...cover, who: [{ id: 'a', name: 'Ana Cruz', amount: 900, own: null, due: '2026-12-28' }] };
+  assert.ok(!tcAll(i({ cover: withAna })).some((c) => c.kind === 'late'));
+  assert.ok(!tcAll(i({ owed: [{ ...ana, direction: 'out' }] })).some((c) => c.kind === 'late'));
+  assert.equal(tcLate(ana), 'Ana Cruz is 9 days late with ₱900.');
+  assert.equal(tcLateMsg(ana, today), 'Hi Ana, a quick reminder about the ₱900 that was due on 28 Dec. Could you send it today?');
+
+  /* 6. A finished test asks for its verdict once, not for a day and a verdict. */
+  const over = tcAll(i({ today: '2027-01-18', owed: [], noticed: null }));
+  assert.deepEqual(over.map((c) => c.kind), ['money', 'over']);
+
+  console.log('copilot-core: today cards checks passed');
+}
+
+todayCardsSuite().catch((e) => { console.error(e); process.exit(1); });

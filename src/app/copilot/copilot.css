@@ -2889,8 +2889,10 @@ html:has(.cp-root[data-theme="soft"]), body:has(.cp-root[data-theme="soft"]) { b
 .cp2-root[data-theme="soft"] :is(.cp-card, .cp-list, .cp-composer, .cp-empty, .cp-tell) { margin-left: 20px; margin-right: 20px; }
 .cp2-root[data-theme="soft"] .cp-tell { width: calc(100% - 40px); }
 .cp2-root[data-theme="soft"] :is(.cp-tell .t, .cp-option .ct) { font-size: 16px; }
-.cp2-root[data-theme="soft"] :is(.cp-tell .s, .cp-option .cs, .cp-help, .cp-note, .cp-empty, .cp-error, .cp-status-line) { font-size: 14px; line-height: 1.45; color: var(--muted); }
-.cp2-root[data-theme="soft"] .cp-error { background: var(--bad-wash); color: var(--bad-ink); }
+.cp2-root[data-theme="soft"] :is(.cp-tell .s, .cp-option .cs, .cp-help, .cp-note, .cp-empty, .cp-status-line) { font-size: 14px; line-height: 1.45; color: var(--muted); }
+.cp2-root[data-theme="soft"] .cp-error { background: var(--bad-wash); color: var(--bad-ink); font-size: 15px; line-height: 1.45; }
+/* The arrow a phone draws on a list sat on the field's rounded corner. */
+.cp2-root[data-theme="soft"] select.cp-input { padding-right: 14px; }
 .cp2-root[data-theme="soft"] .cp-empty { background: var(--surface); }
 .cp2-root[data-theme="soft"] .cp-composer textarea { font-size: 16px; }
 .cp2-root[data-theme="soft"] .cp-composer .hint { font-size: 13px; }

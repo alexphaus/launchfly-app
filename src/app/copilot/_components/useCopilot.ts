@@ -892,6 +892,8 @@ export function useCopilot<T extends Tab | Tab2>(initial: HomeData, cfg: Copilot
     async deleteAccount(confirm) {
       try {
         await del('/account', { body: JSON.stringify({ confirm }) });
+        // "Delete everything" means the page and balance kept on this phone too.
+        await forgetKept(home.profile.id);
         // Straight to the front door. Re-rendering the app against a profile
         // that no longer exists would 401 every request and read as a crash at
         // the exact moment somebody needs to see that it worked.

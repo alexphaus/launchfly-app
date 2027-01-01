@@ -13978,3 +13978,42 @@ async function talkSuite() {
   console.log('copilot-core: talk checks passed');
 }
 talkSuite().catch((e) => { console.error(e); process.exit(1); });
+
+/* ─── The first run: a name, a balance, a bill, who owes you (money/start.ts) ─── */
+import { billEntry as stBill, dueChips as stChips, parseMoneyStart as stParse } from '../../src/lib/copilot/money/start';
+
+async function startSuite() {
+  const today = '2027-01-01';
+  const on = () => today;
+  const bill = { name: 'rent', amount: '5,000', on: '2027-01-03', monthly: true };
+  assert.deepEqual(stBill(bill, today), { kind: 'out', amount: 5000, on: '2027-01-03', category: 'Housing', note: 'rent', repeat: 'month' });
+  assert.equal(stBill({ ...bill, name: 'Netflix', monthly: false }, today).category, null, 'a bill of their own naming gets no category made up for it');
+  assert.equal(stBill({ ...bill, monthly: false }, today).repeat, null);
+  for (const [x, why] of [[{ name: ' ' }, /What is the bill for/], [{ amount: '0' }, /How much/], [{ amount: 'x' }, /How much/], [{ on: '' }, /When/], [{ on: today }, /from tomorrow on/], [{ on: '2026-12-30' }, /from tomorrow on/]] as const) {
+    assert.throws(() => stBill({ ...bill, ...x }, today), why);
+  }
+
+  const full = { start: 'money', name: ' Ana ', timezone: 'Asia/Manila', currency: '₱', balance: '3,009.75', bill, owed: { name: 'Marco', amount: '1200', due_on: null } };
+  const p = stParse(full, on);
+  assert.deepEqual([p.name, p.currency, p.balance, p.bill?.amount, p.owed], ['Ana', 'PHP', 3009.75, 5000, { name: 'Marco', amount: 1200, due_on: null }]);
+  const least = stParse({ name: 'Ana', currency: 'PHP', balance: '0' }, on);
+  assert.deepEqual([least.balance, least.bill, least.owed, least.timezone], [0, null, null, 'UTC'], 'nothing in the bank is an answer, and the rest can be skipped');
+  assert.equal(stParse({ ...full, timezone: 'Mars/Olympus' }, on).timezone, 'UTC', 'a zone the server cannot read would throw on every screen after');
+  for (const [x, why] of [[{ name: '' }, /call you/], [{ balance: '' }, /as a number/], [{ balance: 'a lot' }, /as a number/], [{ currency: '' }, /currency/], [{ email: 'nope' }, /email/], [{ owed: { name: 'Marco', amount: '' } }, /How much does Marco owe/], [{ owed: { name: '', amount: '5' } }, /Who owes/]] as const) {
+    assert.throws(() => stParse({ ...full, ...x }, on), why);
+  }
+
+  // The days bills fall on, soonest first and never today.
+  assert.deepEqual(stChips('2027-01-01').map((c) => c.label), ['The 5th', 'The 15th', 'The 30th', 'The 1st']);
+  assert.deepEqual(stChips('2027-02-20').map((c) => c.on), ['2027-03-01', '2027-03-05', '2027-03-15'], 'February has no 30th to offer');
+  assert.ok(stChips('2027-01-05').every((c) => c.on > '2027-01-05'));
+
+  // What does not save is told, and a new account spends no search and no model call.
+  const { readFileSync } = await import('node:fs');
+  const server = readFileSync('src/lib/copilot/moneystart.ts', 'utf8');
+  assert.match(server, /missed\.push\(/);
+  assert.ok(!/runSupply|runBrief/.test(server.replace(/\/\/.*$/gm, '')));
+  assert.match(readFileSync('src/app/copilot/_components/v2/StartRun.tsx', 'utf8'), /if \(r\.missed\?\.length\) \{ setMissed\(r\.missed\)/);
+  console.log('copilot-core: first run checks passed');
+}
+startSuite().catch((e) => { console.error(e); process.exit(1); });

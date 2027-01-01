@@ -75,6 +75,7 @@ import { NO_RATES, latestRate, mainCurrency, toCode } from './money/fx';
 import { moneyLasts, type Lasts } from './money/lasts';
 import { displayName } from './money/statement';
 import { loadOwed } from './money/owedstore';
+import { noticedFrom, readDay } from './daystore';
 import { resolveStatementConfig } from './money/extract';
 
 export { getProfile, logEvent, setActionStatus, touchProfile };
@@ -779,7 +780,7 @@ export async function loadHome(profileId: string): Promise<HomeData | null> {
   if (!profile) return null;
   const today = todayIso(profile.timezone);
 
-  const [goals, insight, planRows, oppRows, sources, ctxCount, affinity, lastRun, lastCronRun, metrics, supplyRun, pushEnabled, diagRows, usage, queue, queueTotal, pipelineRows, decisionLog, movesRead, jobKeys, watchSources, jobsRun, openedRows, replyRows2, obligationRows, workingRows, commissionRows, recentRows, hunting, nightly, roadmapRuns, roadmapMarks, moneyRows, builtOutputs, labEvents, assetEvents, signalRows, proposalRows, voiceRows, pivotAnswered, page] = await Promise.all([
+  const [goals, insight, planRows, oppRows, sources, ctxCount, affinity, lastRun, lastCronRun, metrics, supplyRun, pushEnabled, diagRows, usage, queue, queueTotal, pipelineRows, decisionLog, movesRead, jobKeys, watchSources, jobsRun, openedRows, replyRows2, obligationRows, workingRows, commissionRows, recentRows, hunting, nightly, roadmapRuns, roadmapMarks, moneyRows, builtOutputs, labEvents, assetEvents, signalRows, proposalRows, voiceRows, pivotAnswered, page, dayRead] = await Promise.all([
     db.from('copilot_goals').select('*').eq('profile_id', profileId).eq('status', 'active').order('priority').then((r) => (r.data ?? []) as Goal[]),
     latestInsight(profileId, 'daily'),
     db.from('copilot_actions').select('*').eq('profile_id', profileId).eq('kind', 'plan').eq('for_date', today).in('status', ['open', 'done']).order('created_at').then((r) => (r.data ?? []) as Action[]),
@@ -839,6 +840,8 @@ export async function loadHome(profileId: string): Promise<HomeData | null> {
     loadPivotAnswer(profileId),
     // The landing page online, and who opened it (livepage.ts). Never throws.
     loadPage(profileId, profile.timezone),
+    // Sleep, tests and who was asked (day.ts). Never throws; Today says a failed read.
+    readDay(profileId, today),
   ]);
 
   // Who each recent outcome was about. Most are businesses already in hand; a
@@ -1019,14 +1022,20 @@ export async function loadHome(profileId: string): Promise<HomeData | null> {
   // Rows or repeats that could not be read leave the average month to say it.
   const readable = moneyRows.ready && !moneyRows.unreadable && !!repeats;
   const names = new Map(moneyRows.payees.map((p) => [p.key, p.name]));
+  const own = new Set(moneyRows.payees.filter((p) => p.role === 'self').map((p) => p.key));
   const lasts: Lasts | null = moneyLasts({
     finance: fin, main, fx: fx?.table ?? NO_RATES, today,
     txs: readable ? moneyRows.txs : [], repeats: repeats ?? {},
     recurring: money.read?.inMain ? money.read.recurring : [],
     obligations: obligationRows,
-    own: new Set(moneyRows.payees.filter((p) => p.role === 'self').map((p) => p.key)),
+    own,
     nameOf: (key) => names.get(key) || displayName(key),
   });
+  // Only from rows that were read: half the spending would be a pattern of its own.
+  const seen = readable ? noticedFrom({
+    day: dayRead.day, focus: dayRead.focus, txs: moneyRows.txs, recurring: money.read?.inMain ? money.read.recurring : [], repeats: repeats ?? {}, own,
+    fx: fx?.table ?? NO_RATES, currency: main, today,
+  }) : null;
 
   const opportunities = rankOpportunities(oppsWithOutcome, { capacity: profile.capacity, huntTypes: profile.hunt_types, typeAffinity: affinity });
 
@@ -1160,6 +1169,8 @@ export async function loadHome(profileId: string): Promise<HomeData | null> {
     obligations: obligationRows,
     forecast: cashForecast,
     lasts,
+    day: dayRead.day,
+    noticed: seen,
     opportunities,
     diagnosis,
     edge,

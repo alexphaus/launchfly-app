@@ -32,6 +32,8 @@ import type { RoadmapMark, RoadmapRun } from './roadmap';
 import type { ExperimentMark } from './experiment';
 import type { MoneyHome } from './money/ledger';
 import type { Lasts } from './money/lasts';
+import type { DayHome } from './day';
+import type { Noticed } from './noticed';
 
 export type Capacity = 'deep' | 'moderate' | 'low';
 export type OpportunityType = 'client' | 'people' | 'service' | 'community' | 'signal';
@@ -471,6 +473,10 @@ export interface HomeData {
   forecast: Forecast | null;
   /** How long the money lasts in days, from habits and bills (money/lasts.ts). Null without cash, or anything that says what goes out. */
   lasts: Lasts | null;
+  /** The one-tap answers: sleep, tests, who was asked (day.ts). Optional: an older payload has none. */
+  day?: DayHome;
+  /** A pattern in the person's own logged days, when there are enough of them to say one (noticed.ts). Almost always null. */
+  noticed?: Noticed | null;
   opportunities: Opportunity[];
   /** Computed from real rows. Replaces the old invented skill levels. */
   diagnosis: Diagnosis;

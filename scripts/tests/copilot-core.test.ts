@@ -13698,3 +13698,142 @@ async function coverSuite() {
 }
 
 coverSuite().catch((e) => { console.error(e); process.exit(1); });
+
+// ---------------------------------------------------------------- sleep, 14-day tests, and what may be called noticed
+
+import {
+  NOTICED_OFF_DAYS as dyOffDays, TEST_DAYS as dyDays, checkDay as dyCheckDay, dayFromEvents as dyFold, dayOf as dyDayOf, dayWrite as dyWrite, emptyDay as dyEmpty,
+  isOver as dyOver, readLines as dyLines, readTest as dyRead, runningTest as dyRunning, type DayEventRow as DyRow, type DayHome as DyHome, type Slept as DySlept,
+} from '../../src/lib/copilot/day';
+import { noticed as ntNoticed, noticedLine as ntLine } from '../../src/lib/copilot/noticed';
+import { shiftDay as dyShift } from '../../src/lib/copilot/focus';
+
+/** One tap each: what is kept, what is refused, and how little is claimed from it. */
+async function daySuite() {
+  const today = '2027-01-20';
+  let n = 0;
+  /* Everything goes through the route's own check, so what the fold reads is what the app can write. */
+  const world = (day = today) => {
+    const rows: DyRow[] = [];
+    const w = {
+      rows, today: day,
+      get day(): DyHome { return dyFold([...rows].reverse(), w.today); }, // newest first, as the database hands them over
+      do(action: string, more: Record<string, unknown> = {}): string | null {
+        const r = dyWrite({ action, ...more }, w.day);
+        if (!r.ok) return r.error;
+        rows.push({ id: ++n, ...r.write, created_at: new Date(Date.UTC(2027, 0, 1) + n * 1000).toISOString() });
+        return null;
+      },
+    };
+    return w;
+  };
+
+  /* 1. Sleep: the last answer for a day stands, and a day is only ever one of three words. */
+  const s = world();
+  assert.equal(s.do('sleep', { slept: 'bad' }), null);
+  assert.equal(s.do('sleep', { slept: 'well' }), null);
+  assert.deepEqual(s.day.sleep, { [today]: 'well' }, 'changed your mind: the second answer is the answer');
+  assert.equal(s.do('sleep', { slept: 'terrible' }), 'Badly, OK or well?');
+  assert.equal(s.do('sleep', { slept: 'ok', on: dyShift(today, -3) }), null, 'kept on a phone with no signal, sent later');
+  assert.match(s.do('sleep', { slept: 'ok', on: dyShift(today, -4) })!, /too long ago/);
+  assert.match(s.do('sleep', { slept: 'ok', on: dyShift(today, 2) })!, /not come yet/);
+  assert.equal(s.do('sleep', { slept: 'ok', on: 'soon' }), 'That is not a day.');
+
+  /* 2. One test at a time, started once however often it is sent, answered for yesterday. */
+  const t = world('2027-01-05');
+  assert.equal(t.do('test_start', { id: 'test-one', what: '  In bed   by 11 ' }), null);
+  assert.equal(t.do('test_start', { id: 'test-one', what: 'In bed by 11' }), null, 'sent twice is not refused');
+  assert.equal(t.day.tests.length, 1);
+  assert.match(t.do('test_start', { id: 'test-two', what: 'No coffee' })!, /still testing “In bed by 11”/);
+  assert.equal(t.do('test_start', { id: 'test-two', what: ' ' }), 'Say what you want to test.');
+  const run = () => dyRunning(t.day)!;
+  assert.equal(run().what, 'In bed by 11');
+  assert.deepEqual([dyDayOf(run(), '2027-01-05'), dyCheckDay(run(), '2027-01-05')], [1, null], 'nothing to ask on the first morning');
+  t.today = '2027-01-06';
+  assert.equal(dyCheckDay(run(), t.today), '2027-01-05');
+  assert.equal(t.do('test_check', { id: 'test-one', on: '2027-01-05', did: true }), null);
+  assert.equal(dyCheckDay(run(), t.today), null, 'asked once');
+  assert.match(t.do('test_check', { id: 'test-one', on: '2027-01-04', did: true })!, /not part of the test/);
+  // Day 14 is the 18th: over the morning after, and its last day can still be answered for then.
+  assert.equal(dyDays, 14);
+  assert.equal(dyOver(run(), '2027-01-18'), false);
+  assert.equal(dyOver(run(), '2027-01-19'), true);
+  assert.equal(dyCheckDay(run(), '2027-01-19'), '2027-01-18');
+  assert.equal(dyCheckDay(run(), '2027-01-20'), null);
+  t.today = '2027-01-19';
+  assert.equal(t.do('test_end', { id: 'test-one', verdict: 'maybe' }), 'Did it work, or is it one to stop?');
+  assert.equal(t.do('test_end', { id: 'test-one', verdict: 'works' }), null);
+  assert.equal(t.day.tests[0].state, 'works');
+  assert.equal(t.do('test_check', { id: 'test-one', on: '2027-01-18', did: true }), 'That test is finished.');
+  assert.equal(t.do('test_start', { id: 'test-two', what: 'No coffee' }), null, 'the next one can start');
+  // Finished early is finished, and a thing already known is said, never shown as tested.
+  assert.equal(t.do('test_end', { id: 'test-two', verdict: 'stop' }), null);
+  assert.equal(t.do('test_add', { id: 'known-1', what: 'Walk before work', verdict: 'works' }), null);
+  assert.match(t.do('test_add', { id: 'known-2', what: 'Late gaming', verdict: 'unsure' })!, /something to stop/);
+  const known = t.day.tests.find((x) => x.id === 'known-1')!;
+  assert.deepEqual([known.said, known.state], [true, 'works']);
+  assert.equal(t.do('test_remove', { id: 'known-1' }), null);
+  assert.ok(!t.day.tests.some((x) => x.id === 'known-1'));
+  assert.equal(t.do('test_remove', { id: 'known-1' }), 'That is not on your list any more.');
+
+  /* 3. The counts beside a verdict are counts, and two sides are compared only when both have mornings enough. */
+  const c = world('2027-01-10');
+  assert.equal(c.do('test_start', { id: 'count-1', what: 'In bed by 11' }), null);
+  const set = (on: string, slept: DySlept) => { c.today = on; assert.equal(c.do('sleep', { slept }), null); };
+  for (let d = 0; d < 6; d++) set(dyShift('2027-01-11', d), d < 4 ? 'well' : 'bad');
+  for (let d = 0; d < 5; d++) { c.today = dyShift('2027-01-11', d); assert.equal(c.do('test_check', { id: 'count-1', on: dyShift('2027-01-10', d), did: d !== 2 }), null); }
+  c.today = '2027-01-16';
+  const first = dyLines(dyRead(dyRunning(c.day)!, c.day));
+  assert.deepEqual(first, ['You did it on 4 of the 5 days you answered for.'], 'no mornings before it: nothing to compare with, so nothing is');
+  const before = [0, 1, 2, 3, 4].map((d): DyRow => ({ id: 900 + d, event_type: 'sleep_logged', created_at: '2027-01-01T00:00:00Z', payload: { on: dyShift('2027-01-05', d), slept: d ? 'bad' : 'well' } }));
+  const both = dyFold([...c.rows, ...before], '2027-01-16');
+  assert.equal(dyLines(dyRead(dyRunning(both)!, both))[1], 'You slept well on 4 of 6 nights during it, and on 1 of 5 in the two weeks before.');
+
+  /* 4. Who was asked, and rows that make no sense are skipped rather than repaired. */
+  const a = world();
+  assert.equal(a.do('asked', { debt: 'd1', name: 'Marco' }), null);
+  assert.deepEqual(a.day.asked, [{ debt: 'd1', name: 'Marco', on: today }]);
+  assert.equal(a.do('dance'), 'Nothing to keep.');
+  const junk = dyFold([
+    { id: 1, event_type: 'sleep_logged', payload: null, created_at: 'x' }, { id: 2, event_type: 'sleep_logged', payload: { on: '2027-02-30', slept: 'bad' }, created_at: 'x' },
+    { id: 3, event_type: 'day_test', payload: { do: 'check', id: 'nothing1', on: today, did: true }, created_at: 'x' }, { id: 4, event_type: 'day_test', payload: { do: 'start', id: 'x', on: today, what: 'y' }, created_at: 'x' },
+  ], today);
+  assert.deepEqual(junk, dyEmpty(today));
+
+  /* 5. Noticed: silence is the usual answer. */
+  const money = (v: number) => `₱${v}`;
+  const build = (good: number[], bad: number[], ok = 0) => {
+    const sleep: Record<string, DySlept> = {};
+    const spend: Record<string, number> = {};
+    let d = -1;
+    for (const [list, word] of [[good, 'well'], [bad, 'bad']] as Array<[number[], DySlept]>) for (const v of list) { const on = dyShift(today, d--); sleep[on] = word; spend[on] = v; }
+    for (let k = 0; k < ok; k++) { const on = dyShift(today, d--); sleep[on] = 'ok'; spend[on] = 300; }
+    return { sleep, spend };
+  };
+  const look = (x: { sleep: Record<string, DySlept>; spend: Record<string, number> }, more: Record<string, unknown> = {}) => ntNoticed({ ...x, money, focus: {}, off: {}, today, ...more });
+  const good = [200, 210, 190, 220, 205, 215, 180, 230];
+  const bad = [400, 420, 380, 390, 410, 450, 370];
+  const hit = look(build(good, bad))!;
+  assert.equal(hit.title, 'You spend about ₱193 more a day after a bad night.');
+  assert.deepEqual(hit.bars.map((b) => b.said), ['₱208 a day', '₱400 a day']);
+  assert.equal(ntLine(hit), 'From 15 days you logged. It could be chance, so test it: in bed by 11 for two weeks.');
+  assert.equal(look(build(good.slice(0, 7), bad.slice(0, 6))), null, '13 days is not enough to compare');
+  assert.equal(look(build([...good, ...good], bad.slice(0, 4))), null, 'nor four bad nights, however many good ones');
+  assert.equal(look(build(good, good.slice(0, 7).map((v) => v * 1.1))), null, 'a tenth more is nothing to act on');
+  assert.equal(look(build([100, 900, 200, 800, 150, 850, 300, 700], [950, 120, 880, 210, 760, 330, 690])), null, 'two scattered sides are chance, whatever their middles say');
+  assert.equal(look(build(bad, good)), null, 'spending less after a bad night is not a problem to solve');
+  assert.ok(look(build(good, [...bad.slice(0, 6), 40000]))!.bars[1].value < 500, 'one enormous day does not make the figure');
+  assert.equal(look(build(good, bad), { off: { sleep_spend: dyShift(today, 1) } }), null, '“Not useful” keeps it off');
+  assert.ok(look(build(good, bad), { off: { sleep_spend: today } }), `and ${dyOffDays} days later it may come back`);
+  const f = build(good, bad);
+  const focus = Object.fromEntries(Object.entries(f.sleep).map(([on, w], i) => [on, w === 'well' ? 120 + i : 45 + i]));
+  assert.equal(ntNoticed({ sleep: f.sleep, spend: {}, money, focus, off: {}, today })!.key, 'sleep_focus');
+  // Today is half a day, and never counted.
+  const half = build(good, bad.slice(0, 5));
+  half.sleep[today] = 'bad'; half.spend[today] = 400;
+  assert.equal(look(half), null);
+
+  console.log('copilot-core: day and noticed checks passed');
+}
+
+daySuite().catch((e) => { console.error(e); process.exit(1); });

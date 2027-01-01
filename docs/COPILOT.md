@@ -201,8 +201,8 @@ Both install separately, so both can be lived with for a week and one of them
 chosen. Switch between them under the header avatar → Copilot → **Look**.
 
 A third shell, `/copilot2`, is a different *layout* rather than a different
-theme — four tabs, calm only — over the same data and actions. See **Four tabs**
-below. Its settings link back to `/lifeos`, and `shellOf` keeps every in-app link
+theme — its own tabs, calm only — over the same data and actions. See **Today,
+Money, You** below, and **Four tabs** for the screens it grew out of. Its settings link back to `/lifeos`, and `shellOf` keeps every in-app link
 inside it (`/copilot` is a prefix of it, so the boundary is tested).
 
 The theme is one additive block at the end of `src/app/copilot/copilot.css`,
@@ -289,7 +289,87 @@ Old deep links still work: `TAB_ALIAS` maps `today`/`pipeline` → `now` and
 `signals` → `working`, so an installed shell and the weekly push keep landing
 somewhere sensible.
 
-## Four tabs (`/copilot2`) — three now, and You in the header
+## Today, Money, You (`/copilot2`)
+
+Since January 2027. Its owner opened Money every day and nothing else: the other
+screens were "no practical use", and choosing between them was work. So the app
+has one job, **never be short on rent again**, and the tabs are what serve it.
+
+| Tab | The question | Made of |
+| --- | --- | --- |
+| Today (`today`) | will what I have cover the next bill, and who can I ask | `todaycards.ts`, `money/cover.ts`, `TodayTab.tsx` |
+| Money (`money`) | where did it go, how long does it last | **The money book**, unchanged |
+| You (`you`) | what works for me, what am I testing, what should I stop | `day.ts`, `noticed.ts`, `WorksTab.tsx` |
+
+**What moved, and nothing was deleted.** You → Records and settings (`records`,
+`YouTab.tsx`) is the old You; Decide (`swipe`) and System (`proof`) open from there.
+Their code, routes, rows and nightly work are as they were, described under **Four
+tabs** below. One thing is different: opening the app no longer writes a brief or
+starts a first search. Those start when Decide or System is opened (`workOn` in
+`useCopilot.ts`), since somebody here for their rent has asked for neither.
+
+**Today** deals at most `TODAY_MAX` (3) cards, one at a time, then "That's all for
+today". It ends on purpose: Decide dealt everything it could find and stopped being
+opened. A card exists because a row does; most days have fewer than three.
+
+- *The money, first.* `coverOf` walks the balance through the bills ahead to the
+  first day it does not reach, and says how much is missing that day. It is worked
+  out with the book (`loadBook`), so Today and Money cannot name two gaps. Money
+  owed never counts as money had: it is named as a way to close the gap, with the
+  person worth asking first and a message in their words, for WhatsApp or the
+  phone's share sheet. Nothing is sent from here (invariant 4). Somebody asked is
+  kept (`today_asked`) and for `ASKED_FRESH_DAYS` the card asks whether it came.
+  Covered, it says so. With no balance or no bill, the card asks for the one missing.
+- *Then* a test's check-in or its verdict; then the one person latest in paying, when
+  the first card is not already about them; then a pattern noticed.
+- *After a bad night*, the money card alone, whatever else waits.
+- What is put away stays away for the day, on that phone (`cp2.today.<pid>`).
+
+**One-tap answers** (`day.ts`, `daystore.ts`, `useDay.ts`) are `copilot_events` rows,
+so they need no migration: `sleep_logged`, `day_test`, `today_asked`, `noticed_off`.
+They are folded in the order written, so the last answer for a day stands and
+sending one twice is harmless. None is read into a model's prompt. Drawn at once and
+sent behind; with no connection they wait in `cp2.day.queue.<pid>`. One the server
+refuses is taken back off the screen and said.
+
+**A test** is one thing for `TEST_DAYS` (14), one at a time, started and finished by
+the person. The counts are shown beside the verdict and decide nothing: Works, Stop
+and Can't tell are their word.
+
+**"Noticed about you"** is held back more often than shown (`noticed.ts`): at least
+`NOTICED_MIN_DAYS` (14) days with both things logged, `NOTICED_MIN_SIDE` (5) on each
+side, a difference big enough to matter and bigger than shuffling the same days
+usually gives. It says how many days it came from and that it may be chance, and
+offers a test. Until then You says how many mornings there are. There is no "Found
+for you": nothing real feeds it.
+
+**The talk button** (`talk.ts`, `TalkSheet.tsx`) takes a sleep answer, a test, a
+debt, a question or an expense, told apart by rules in the browser with no model.
+The order matters: "Marco owes me 1,200" has an amount and is not spending. An
+expense is shown back first; "Log it" is a tap. Questions are the Ask sheet's, plus
+rent, what is owed and what was spent. Anything left goes to `/api/copilot/tell`.
+
+**The first run** (`StartRun.tsx`, `money/start.ts`, `moneystart.ts`) is a name, the
+balance, the next bill and who owes them. `POST /api/copilot/onboard` with
+`start: 'money'` writes those rows and nothing else: no search, no brief, no model.
+The bill and the debt can be skipped. What did not save is said before the app opens.
+
+**When nothing answers.** `public/sw.js` keeps `/copilot2` as it was last opened; it
+opens from there with no signal, or when the server answers with a 500, and a strip
+says how old the figures are and how many things wait on the phone. With nothing kept
+it is `copilot2/error.tsx`: cannot open, nothing is lost, try again. It must never be
+the first run, so **`getProfile` throws when the read failed** and answers null only
+for an account that is not there. Forgetting the device or deleting the account
+removes the kept page and the kept balance.
+
+**The look** is the last layer of `copilot.css`. Words on these screens are never
+under `--least` (13px), small marks never under `--least-mark` (11.5px); both are set
+on `.cp2-root` only, so the older shells keep their sizes.
+
+## Four tabs — the screens before these, still here
+
+Written about `/copilot2` as it was from 2026 until the three tabs above. Decide,
+System and the old You (now Records) still work as described, a tap or two below You.
 
 A second layout over the same app: **Decide** (key `swipe`, `SwipeTab.tsx`),
 **System** (key `proof`, `ProofTab.tsx`), **Money**, and **You** behind the
@@ -3754,7 +3834,8 @@ discovery belong; to add a source inside the app instead, implement one `SupplyA
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| POST | `/api/copilot/onboard` | profile + goal + targeting + context, cookie, first supply, first brief |
+| POST | `/api/copilot/onboard` | profile + goal + targeting + context, cookie, first supply, first brief · `{ start: 'money', … }` from `/copilot2`: name, balance, next bill, who owes them, cookie, and nothing else; what did not save comes back in words |
+| POST | `/api/copilot/day` | one tap, kept: `{ action }` for how you slept, a test started, answered or finished, who was asked, a pattern put away. Answers with the day alone, never the home |
 | GET | `/api/copilot/home` | everything for both tabs and the You sheet: send queue, pipeline, diagnosis (openings with weekly trend and per-segment read), latest weekly Signals insight, metrics |
 | POST | `/api/copilot/brief` | run the agent now |
 | POST | `/api/copilot/supply` | find new matches: supply → reconcile → brief |
@@ -4166,7 +4247,9 @@ follows a redrawn plan only while it is unanswered (`replacesCall`) — and, for
 Decide, the order its decisions are dealt in, which of them need the person, that
 no swipe answers a call, why each card is there, the chip each is under, the
 step a workflow is stuck on (`stuckStep`) and how a bet that ended is said
-(`triedWhen`) — and, for the walk through it by voice (`walk.ts`), what is read,
+(`triedWhen`) — and, for Today, the gap and who closes it (`money/cover.ts`), what is
+dealt and where it stops, the day's answers, the patterns held back, what was said to
+the talk button, the first run, and `public/sw.js` itself against a stand-in cache — and, for the walk through it by voice (`walk.ts`), what is read,
 what each answer said back means, and which cards wait for a tap.
 
 Two of them read files rather than modules, and both exist because the same bug

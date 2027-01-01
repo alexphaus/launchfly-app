@@ -6,9 +6,33 @@ works that way, so a decision does not get re-litigated every few weeks.
 
 Written for whoever picks this up next, including an agent starting cold.
 
-Last substantially revised **September 2026**, when the competitive picture
-changed and four of the six layers this document claimed turned out to be
-someone else's free product. See **The harness threat**.
+Last substantially revised **January 2027**, when the front of the app was given
+one job. See **Never be short on rent again**, which comes before the rest: the
+thesis below it was written in **September 2026** for the outbound half, which is
+still here and no longer on the main screens.
+
+---
+
+## Never be short on rent again
+
+For people who work for themselves, Filipino freelancers first. The app says days
+before when the balance will not cover the next bill, by how much, and who owes them
+enough to fix it, with the message ready.
+
+Why this and not the outbound engine: after months of living with the whole app its
+owner opened one tab a day, Money, and called the rest no practical use. What they
+did daily is the evidence; what they were shown daily is not.
+
+It passes the survival test below. The gap is a sum over rows the person logged:
+the balance, the bills, the debts. An agent with a good memory has none of the three.
+
+What it rules out, for now:
+
+- **A fourth tab, and a fourth card.** Today stops at three and says so.
+- **"Found for you".** Events, places and trips have no source behind them, and a
+  suggestion made up is invariant 2 broken. It waits for a real feed.
+- **A pattern before the days exist.** Fourteen at least, with the count shown.
+- **Asking on somebody's behalf.** The message is theirs, sent from their own app.
 
 ---
 
@@ -127,7 +151,10 @@ new.
 
 - **A general "life OS" surface.** Habits, journaling, health, relationships as
   their own screens. The original brief called this "expand later if validated";
-  it has not been validated. Life context belongs as *ranking input* inside the
+  it has not been validated. *Two taps were let in, in January 2027, on the owner's
+  word:* how you slept, because after a bad night Today is one card, and one
+  fourteen-day test at a time, because only the person can say what works for them.
+  No streaks, no scores, no charts of either. Life context belongs as *ranking input* inside the
   You sheet — runway, capacity, goals — never as screens.
   *One screen reopened in October 2026, with a reason that is new:* money is not
   life context here, it is the survival test's own input, and it was the one
@@ -745,6 +772,14 @@ direction better than "copilot" does.
 
 ## Open, and honest
 
+- **Whether anybody asks for the money.** Today puts a name and a message on the gap.
+  The counts to watch: cards where WhatsApp was opened (`today_asked`) against days
+  the app said short, and debts paid in the week after. If it says short and nobody is
+  asked, it is a better-drawn worry.
+- **Whether it is anyone's problem but its owner's.** Nobody else has used it. Five
+  Filipino freelancers logging a balance and a bill would say more than another screen.
+- **Two promises on one app.** The Pricing page still sells matches ("Find the work.
+  Not the leads."), and the first run promises rent. One of them has to move.
 - **Whether a plan turns into the count.** The plan makes the crew's work and
   yours visible beside the count, which is the point and the risk: a card of
   green ticks can feel like progress at 0 of 10. The counts to watch, per bet:

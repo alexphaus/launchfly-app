@@ -15,14 +15,20 @@ or delete it without being asked. `DEPRECATED.md` maps which path is which.
 | **Older layouts of the Copilot** | The pages in `src/app/copilot/` and `src/app/lifeos/` |
 | **Deprecated** | The rest |
 
-`/copilot2` has three tabs — **Decide**, **System**, **Money** — and You behind the
-avatar in the header (October 2026; Path was dropped). Decide is the deck that was
+`/copilot2` has three tabs — **Today**, **Money**, **You** — and a talk button beside
+them (January 2027). Today is at most three cards, one at a time, and the first says
+whether the balance covers the next bill (`lib/copilot/money/cover.ts`,
+`todaycards.ts`); You is what works, what is being tested and what to stop (`day.ts`,
+`WorksTab.tsx`). COPILOT.md → **Today, Money, You** has the rest. The numbers and the
+settings are **Records**, one tap down from You (key `records`, file still
+`YouTab.tsx`), and **Decide** and **System**, the tabs before these, are one tap below
+that: off the main screens, working, and not to be deleted. Decide is the deck that was
 Swipe, now dealing every decision as a card ahead of the businesses
 (`lib/copilot/decide.ts`), each card saying why it is there, the pile walkable by
 voice (`lib/copilot/walk.ts`); its key and file are still `swipe` / `SwipeTab.tsx`.
 System is the tab that was Engine, which was Proof; its key, files, routes and the
 connector's `get_proof` are still `proof`. Every old name (`path`, `engine`,
-`proof`, `swipe`, …) still opens the tab that took its job. Code and docs that say
+`proof`, `swipe`, …) still opens the screen that took its job. Code and docs that say
 Proof or Engine mean System; Swipe means Decide; Path's call and asks are Decide's
 cards.
 
@@ -41,7 +47,7 @@ Three commands, in this order. All three must pass before you say a change works
 
 ```bash
 npx tsc --noEmit                              # strict; catches most of it
-npx tsx scripts/tests/copilot-core.test.ts    # 98 pure-module suites, ~2s, no DB
+npx tsx scripts/tests/copilot-core.test.ts    # 107 suites, no DB
 npm run build                                 # the one that catches route/type drift
 ```
 
@@ -299,7 +305,17 @@ here.
 worker's own requests, and `public/sw.js` passes the page's API calls through
 itself — so an "offline" test with it quietly sends everything. Stop the server
 instead, with `launchPersistentContext` so the worker, its caches and the
-outbox survive between the phases.
+outbox survive between the phases. Where no browser will register the worker,
+`offlineSuite` in the tests runs `public/sw.js` itself against a stand-in cache, and
+the page can be tried from its saved HTML with every other request refused.
+
+**Testing Today and You:** everything on them is a `copilot_events` row or the book's,
+so an in-memory PostgREST stand-in covers it. What was put away is kept on the phone
+for the day (`cp2.today.<pid>`), and answers not yet sent in `cp2.day.queue.<pid>`:
+clear both for a fresh day. A card opens WhatsApp by clicking a link, so record
+`HTMLAnchorElement.prototype.click` as for the deck. Take the account read away
+(`copilot_profiles` answering 500) as well as the book: `/copilot2` must say it cannot
+open, never show the first run.
 
 **Testing the deck (Decide):** a right swipe hands `sms:`, `tel:` and `mailto:` to
 the phone's own apps. Headless Chromium has none, and its "open external app"

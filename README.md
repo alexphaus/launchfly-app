@@ -1,15 +1,17 @@
 # Copilot
 
-A phone app for people who work for themselves. It decides the next move with
-the work already done, tests what sells, and shows how long the money lasts.
+A phone app for people who work for themselves. It says days before when the
+balance won't cover the next bill, by how much, and who owes them enough to fix it.
 
-It lives at **`/copilot2`** and has three tabs, with You behind the avatar:
+It lives at **`/copilot2`** and has three tabs, and a button to talk to it:
 
 | Tab | What it answers |
 | --- | --- |
-| **Decide** | What needs a decision from me now? One card at a time. |
-| **System** | What am I testing, and is it working? |
+| **Today** | Will what I have cover the next bill, and who can I ask? Three cards at most. |
 | **Money** | What do I have, what do I owe, how long does it last? |
+| **You** | What works for me, what am I testing, what should I stop? |
+
+Decide and System, the tabs before these, are under You → Records and settings.
 
 **Everything else in this repo is deprecated.** It began as Launchfly, an AI
 website and store builder that nobody uses any more. That code is still here and
@@ -21,7 +23,7 @@ which is which.
 - [CLAUDE.md](CLAUDE.md): how to work here, check a change and deploy it.
 - [docs/COPILOT.md](docs/COPILOT.md): how it works. Read before changing it.
 - [docs/DIRECTION.md](docs/DIRECTION.md): what it is for and what it will not do.
-  Last revised September 2026.
+  Last revised January 2027.
 
 ## Run it
 

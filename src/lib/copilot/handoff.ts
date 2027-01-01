@@ -150,7 +150,7 @@ export function renderHandoff(input: HandoffInput): string {
   ]);
 
   section('Money owed', obligations.map((o) => bullet(
-    `${o.direction === 'in' ? 'Owed to me' : 'I owe'}: ${o.currency ?? ''}${o.amount} · ${o.counterparty} · due ${o.due_on}`)));
+    `${o.direction === 'in' ? 'Owed to me' : 'I owe'}: ${o.currency ?? ''}${o.amount} · ${o.counterparty} · ${o.due_on ? `due ${o.due_on}` : 'no due date'}`)));
 
   // Their words, not a summary of them. The most useful text this app holds.
   section('What people wrote back', pack.replies.slice(0, MAX_REPLIES).map((r) => bullet(`"${r.text}"`)));

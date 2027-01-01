@@ -10,6 +10,7 @@
 // today.ts, matches.ts, machine.ts and review.ts, where copilot-core.test.ts
 // covers them.
 
+import { lastsLine } from '@/lib/copilot/money/lasts';
 import { useMemo } from 'react';
 import { focusWeek } from '@/lib/copilot/focus';
 import { agentRoster } from '@/lib/copilot/machine';
@@ -412,6 +413,7 @@ export function derive(home: HomeData) {
     edge: home.edge,
     bottleneck: d.findings.find((f) => f.kind === 'bottleneck') ?? null,
     runwayMonths: home.metrics.runway_months,
+    lasts: home.lasts ? lastsLine(home.lasts) : null,
     currency,
     // The same sends the week's dots count, so "2 of 5 sent this week" and the dots cannot disagree.
     sentAt,
@@ -427,7 +429,7 @@ export function derive(home: HomeData) {
     // cards, and "Not proven · day 2 of 14 on who buys" said them again.
     proof: systemLine({ now, lastCronRun: home.lastCronRun, stale: done.stale, broke: done.broke.length, failing: home.watchSources.filter((s) => !!s.last_error).length }),
     // How long the money lasts, which the tab does not say: it shows the balance and what is safe today.
-    money: moneyLine({ runwayMonths: home.metrics.runway_months, toName: read?.toName.length ?? 0 }),
+    money: moneyLine({ lasts: home.lasts, toName: read?.toName.length ?? 0 }),
     // Runway is the first tile on You; "1.7 months of runway" sat directly over it.
     you: null,
   };

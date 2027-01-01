@@ -14,6 +14,7 @@
 import { useState } from 'react';
 import { ROLE_LABEL, currencyForZone, dayLabel, moneyText, readMoney, recentLabel, typedInLines, type MoneyRead } from '@/lib/copilot/money/ledger';
 import { FX_SOURCE, mainCurrency } from '@/lib/copilot/money/fx';
+import { lastsShort, lastsWhy } from '@/lib/copilot/money/lasts';
 import { computeRunwayMonths, salesCurrency } from '@/lib/copilot/metrics';
 import type { HomeData } from '@/lib/copilot/types';
 import { money as short } from './format';
@@ -185,10 +186,12 @@ export function RunwaySheet({ home, actions }: { home: HomeData; actions: Action
   return (
     <div className="cp-sheet-embed">
       <h3>Runway</h3>
-      {runway != null ? (
+      {runway != null || home.lasts ? (
         <div className="cp2-mny-hero">
-          <b>{runway} month{runway === 1 ? '' : 's'}</b>
-          <span>{moneyText(f.cash ?? 0, main)} cash ÷ {moneyText(f.monthly_burn ?? 0, main)} a month</span>
+          <b>{home.lasts ? lastsShort(home.lasts) : `${runway} month${runway === 1 ? '' : 's'}`}</b>
+          {home.lasts?.basis === 'habits'
+            ? <span>at your recent daily spending, with bills on their days</span>
+            : <span>{moneyText(f.cash ?? 0, main)} cash ÷ {moneyText(f.monthly_burn ?? 0, main)} a month</span>}
         </div>
       ) : askCash ? (
         <div className="cp2-mny-hero">
@@ -199,6 +202,7 @@ export function RunwaySheet({ home, actions }: { home: HomeData; actions: Action
         <p className="desc">Cash divided by what you spend a month, in {main}. Under four months, the copilot favours work that pays fast over big builds.</p>
       )}
 
+      {home.lasts?.basis === 'habits' && <p className="desc">{lastsWhy(home.lasts).join(' ')}</p>}
       {/* A failed write is said here, not shown as a runway that never came (invariant 13). */}
       {home.money?.settleError && <div className="cp-error">{home.money.settleError}</div>}
       {typedLines.map((l) => <div key={l} className="cp-note">{l}</div>)}

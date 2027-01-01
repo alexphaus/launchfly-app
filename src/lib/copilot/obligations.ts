@@ -28,10 +28,14 @@ export interface Obligation {
   id: string;
   direction: ObligationDirection;
   counterparty: string;
+  /** What is still owed: the amount typed, less what was paid of it on the Money tab (money/owed.ts). */
   amount: number;
+  /** The amount typed, and how much of it is paid. Absent where payments were not read. */
+  total?: number;
+  paid?: number;
   currency: string | null;
-  /** YYYY-MM-DD. A date somebody agreed to, not a guess. */
-  due_on: string;
+  /** YYYY-MM-DD. A date somebody agreed to, not a guess. Null when none was: counted in no forecast, and never due. */
+  due_on: string | null;
   status: ObligationStatus;
   note: string | null;
   settled_at: string | null;
@@ -43,7 +47,8 @@ export const CHASE_AFTER_DAYS = 0;
 /** Far enough out that it is not today's decision. */
 export const HORIZON_DAYS = 60;
 
-export const daysUntil = (dueOn: string, now: Date): number => {
+export const daysUntil = (dueOn: string | null, now: Date): number => {
+  if (!dueOn) return Number.POSITIVE_INFINITY;
   const due = Date.parse(`${dueOn}T00:00:00Z`);
   if (!Number.isFinite(due)) return Number.POSITIVE_INFINITY;
   const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
@@ -57,7 +62,7 @@ export function overdueIn(obligations: Obligation[], now: Date): Obligation[] {
   return obligations
     .filter(isOpen)
     .filter((o) => o.direction === 'in' && daysUntil(o.due_on, now) <= CHASE_AFTER_DAYS)
-    .sort((a, b) => a.due_on.localeCompare(b.due_on) || b.amount - a.amount);
+    .sort((a, b) => (a.due_on ?? '').localeCompare(b.due_on ?? '') || b.amount - a.amount);
 }
 
 /** Coming due within the horizon, either direction, soonest first. */
@@ -68,7 +73,7 @@ export function dueSoon(obligations: Obligation[], now: Date, horizon = HORIZON_
       const d = daysUntil(o.due_on, now);
       return d > CHASE_AFTER_DAYS && d <= horizon;
     })
-    .sort((a, b) => a.due_on.localeCompare(b.due_on));
+    .sort((a, b) => (a.due_on ?? '').localeCompare(b.due_on ?? ''));
 }
 
 export interface Forecast {

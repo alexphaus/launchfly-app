@@ -41,7 +41,7 @@ export interface SensorDef {
 
 export const SENSORS: readonly SensorDef[] = [
   { key: 'bank', label: 'Bank statements', records: 'Money in and out, read off your bank’s own file', how: 'upload', sheet: 'bank' },
-  { key: 'owed', label: 'Money owed', records: 'Invoices and bills with a date, either way', how: 'typed', sheet: 'money' },
+  { key: 'owed', label: 'Money owed', records: 'What you owe and are owed, on the Money tab', how: 'typed', sheet: 'money' },
   { key: 'focus', label: 'Deep work', records: 'Hours on the thing that moves a goal', how: 'typed', sheet: 'focus' },
   // Not "every night": that is true only while the nightly job actually runs, and the Nightly run row is where that is said.
   { key: 'feeds', label: 'Sources you watch', records: 'Posts and listings it reads for you', how: 'automatic', sheet: 'watchlist' },

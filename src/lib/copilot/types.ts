@@ -31,6 +31,7 @@ import type { Hunt } from './hunts';
 import type { RoadmapMark, RoadmapRun } from './roadmap';
 import type { ExperimentMark } from './experiment';
 import type { MoneyHome } from './money/ledger';
+import type { Lasts } from './money/lasts';
 
 export type Capacity = 'deep' | 'moderate' | 'low';
 export type OpportunityType = 'client' | 'people' | 'service' | 'community' | 'signal';
@@ -468,6 +469,8 @@ export interface HomeData {
    * than move it, and the UI stays quiet then.
    */
   forecast: Forecast | null;
+  /** How long the money lasts in days, from habits and bills (money/lasts.ts). Null without cash, or anything that says what goes out. */
+  lasts: Lasts | null;
   opportunities: Opportunity[];
   /** Computed from real rows. Replaces the old invented skill levels. */
   diagnosis: Diagnosis;

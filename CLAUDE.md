@@ -157,7 +157,8 @@ conversion against a local stand-in on `COPILOT_FX_URL`.
 The Money tab (`copilot_transactions.category`, `note`, `repeat`, 20261001)
 needs that migration and nothing else; without it the tab says so. Logging a
 move in another currency also needs `20261002_copilot_book_entered.sql`; without
-it that alone is refused, naming the file. The share target (a budget app's
+it that alone is refused, naming the file. A debt with no due date needs
+`20270101_copilot_owed_undated.sql`; without it a debt asks for a date. The share target (a budget app's
 Export → Share → Copilot) and the Log money shortcut's move to `/copilot2/log`
 need the app reinstalled, or Chrome's next refresh of it; the old shortcut URL
 redirects meanwhile.

@@ -54,6 +54,8 @@ export interface LedgerTx {
   createdAt?: string;
   /** Logged in the Money tab rather than read off a statement. */
   book?: boolean;
+  /** A payment on a debt (owed.ts): the debt says when the next is due, so it is neither a habit nor a rhythm. */
+  owed?: boolean;
   /** As printed. Carried for the note a recorded win keeps; never sent to the screen. */
   description?: string;
 }
@@ -259,7 +261,7 @@ const median = (ns: number[]): number => {
  */
 export function recurringOut(txs: LedgerTx[], nameOf: (key: string) => string, to: string): Recurring[] {
   const byKey = new Map<string, LedgerTx[]>();
-  for (const t of txs) if (t.amount < 0) byKey.set(t.key, [...(byKey.get(t.key) ?? []), t]);
+  for (const t of txs) if (t.amount < 0 && !t.owed) byKey.set(t.key, [...(byKey.get(t.key) ?? []), t]);
   const out: Recurring[] = [];
   for (const [key, list] of byKey) {
     if (list.length < RECURRING_MIN) continue;

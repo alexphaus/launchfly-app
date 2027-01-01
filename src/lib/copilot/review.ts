@@ -214,6 +214,8 @@ export interface ReviewInput {
   edge: GrowthEdge | null;
   bottleneck: Finding | null;
   runwayMonths: number | null;
+  /** The same money in days, as every other screen says it (money/lasts.ts): "Lasts about 5 days". */
+  lasts?: string | null;
   /** For amounts logged without one. */
   currency: string;
   /**
@@ -715,7 +717,7 @@ export function weekReview(input: ReviewInput): WeekReview {
     change = { head: input.bottleneck.headline, because: null, body: input.bottleneck.action, progress: null, next: null, action: null };
   } else if (input.runwayMonths != null && input.runwayMonths < 3) {
     change = {
-      head: `${input.runwayMonths} months of runway`,
+      head: input.lasts ? `Your money: ${input.lasts.replace(/^./, (c) => c.toLowerCase())}` : `${input.runwayMonths} months of runway`,
       because: null,
       body: 'Under three months, work that pays this month beats work that pays next quarter. Pick the call that closes soonest.',
       progress: null,

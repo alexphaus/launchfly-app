@@ -24,6 +24,7 @@ import { agoLabel } from './machine';
 import type { MotionRow } from './motion';
 import type { RecentOutcome } from './review';
 import type { CommissionThread, JobsRunSummary, Move } from './types';
+import { lastsLine, type Lasts } from './money/lasts';
 
 /** What "done for you" covers. A day, whoever started the run: night, tap or cron. */
 export const DONE_WINDOW_HOURS = 24;
@@ -239,11 +240,9 @@ export function systemLine(i: { now: Date; lastCronRun: string | null; stale: bo
  * say — it shows the balance and what is safe today — and the payers the bank
  * names that the person has not, which Decide deals as cards.
  */
-export function moneyLine(i: { runwayMonths: number | null; toName: number }): string {
-  const runway = i.runwayMonths != null
-    ? `${i.runwayMonths} ${i.runwayMonths === 1 ? 'month' : 'months'} of runway`
-    : 'No runway yet: it needs your cash and what goes out a month';
-  return i.toName ? `${runway} · ${plural(i.toName, 'payer')} to name` : runway;
+export function moneyLine(i: { lasts: Pick<Lasts, 'days' | 'capped' | 'cash'> | null; toName: number }): string {
+  const lasts = i.lasts ? lastsLine(i.lasts) : 'No runway yet: it needs your cash and what goes out a month';
+  return i.toName ? `${lasts} · ${plural(i.toName, 'payer')} to name` : lasts;
 }
 
 /**

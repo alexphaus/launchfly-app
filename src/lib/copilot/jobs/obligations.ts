@@ -11,6 +11,7 @@
 
 import { daysUntil, dueSoon, overdueIn, type Obligation } from '../obligations';
 import { loadObligations } from '../store';
+import { currencyMark } from '../money/fx';
 import { money } from './runway-guard';
 import type { MoveDraft } from '../moves';
 import type { Job, JobContext } from './types';
@@ -20,7 +21,7 @@ export const MAX_OBLIGATION_MOVES = 2;
 /** An outflow further out than this is not today's decision. */
 export const OUTFLOW_HORIZON_DAYS = 21;
 
-const cur = (o: Obligation) => o.currency || '$';
+const cur = (o: Obligation) => currencyMark(o.currency);
 
 /** One overdue inflow, as the thing to do today. Pure, so it is under test. */
 export function collectMove(o: Obligation, now: Date): MoveDraft {

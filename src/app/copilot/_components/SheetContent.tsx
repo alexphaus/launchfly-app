@@ -4,6 +4,7 @@ import { computeRunwayMonths, salesCurrency } from '@/lib/copilot/metrics';
 import { goalDue } from '@/lib/copilot/due';
 import { FOUND_BY_HINT, FOUND_BY_LABEL, OFFER_TASK_TITLE, addOpeningToOffer, isFoundBy, offerIsEmpty } from '@/lib/copilot/offer';
 import { CAPACITY_META, FOUND_BY, type Action, type Capacity, type Execution, type FoundBy, type Goal, type GoalMetric, type HomeData, type Offer, type Opportunity } from '@/lib/copilot/types';
+import { currencyMark } from '@/lib/copilot/money/fx';
 import { OUTCOME_LABEL, TYPE_LABEL, maskPhone, money, relTime, sourceLabel } from './format';
 import type { Actions, SheetState } from './shared';
 import { get } from './api';
@@ -1332,8 +1333,8 @@ function MoneySheet({ home, actions }: { home: HomeData; actions: Actions }) {
           <div className="cp-section"><span className="lead">Open</span><span className="count">{home.obligations.length}</span></div>
           {home.obligations.map((o) => (
             <div key={o.id} className="cp-src">
-              <div className="ct">{o.direction === 'in' ? '←' : '→'} {money(o.amount, o.currency || currency)} · {o.counterparty}</div>
-              <div className="cs">Due {o.due_on}{o.note ? ` · ${o.note}` : ''}</div>
+              <div className="ct">{o.direction === 'in' ? '←' : '→'} {money(o.amount, currencyMark(o.currency || currency))} · {o.counterparty}</div>
+              <div className="cs">{o.due_on ? `Due ${o.due_on}` : 'No due date'}{o.paid ? ` · ${o.paid.toLocaleString()} of ${(o.total ?? o.amount).toLocaleString()} paid` : ''}{o.note ? ` · ${o.note}` : ''}</div>
               <div className="acts">
                 <button className="cp-connect" onClick={() => void actions.saveObligation({ id: o.id, status: 'settled' })}>
                   {o.direction === 'in' ? 'Paid' : 'Covered'}
@@ -1345,6 +1346,10 @@ function MoneySheet({ home, actions }: { home: HomeData; actions: Actions }) {
         </>
       )}
 
+      <div className="cp-note">
+        Settling one here closes it and leaves your balance alone. To log a payment, whole or part, use
+        Owed on the Money tab.
+      </div>
       <div className="cp-note">
         Settled rows are kept, not deleted — what actually landed and when is the part that makes the
         next forecast worth believing.

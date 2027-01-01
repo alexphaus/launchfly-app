@@ -244,7 +244,10 @@ export default function CopilotApp2({ initial }: { initial: HomeData }) {
         <div className="cp2-header-text">
           <h1>{LABEL[tab]}</h1>
           {/* Tab-aware, and nothing when there is nothing true to say. While the mic is open, what it hears. */}
-          {live ?? (status && <p>{status}</p>)}
+          {live ?? (status && (tab === 'money'
+            // How long the money lasts opens on how it was worked out.
+            ? <p><button className="cp2-lasts" onClick={() => actions.openSheet({ kind: 'finance' })}>{status}</button></p>
+            : <p>{status}</p>))}
         </div>
         <div className="cp-header-right">{corner}</div>
       </header>
@@ -258,7 +261,7 @@ export default function CopilotApp2({ initial }: { initial: HomeData }) {
         {tab === 'swipe' && <SwipeTab home={home} d={d} actions={actions} finding={finding} briefing={briefing} say={say} refresh={refresh} onLine={setDeckLine} handle={deck} onWalk={setWalking} />}
         {tab === 'proof' && <ProofTab home={home} d={d} actions={actions} briefing={briefing} />}
         {tab === 'money' && <MoneyTabGuard><MoneyTab book={book} actions={actions} say={say} arrival={arrival} clearArrival={clearArrival} /></MoneyTabGuard>}
-        {tab === 'you' && <YouTab home={home} d={d} actions={actions} openMatches={openMatches} briefing={briefing} />}
+        {tab === 'you' && <YouTab home={home} d={d} actions={actions} openMatches={openMatches} openOwed={() => { book.owedNext.current = true; setTab('money'); }} briefing={briefing} />}
       </main>
 
       <nav className="cp-nav cp2-nav" aria-label="Sections">

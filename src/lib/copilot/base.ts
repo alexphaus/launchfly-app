@@ -2,11 +2,18 @@
 // Lowest-level helpers shared by every copilot module. Nothing here imports
 // another copilot module except db and types, so it can never form a cycle.
 
-import { copilotDb } from './db';
+import { copilotDb, describeDbError } from './db';
 import type { Action, Profile } from './types';
 
+/**
+ * Null means there is no such account, and only that. A read that failed throws:
+ * it used to come back null as well, so an app opened while the database was
+ * down greeted its owner as somebody new, one button from a second account over
+ * the first, and a save that starts from "what was there" started from nothing.
+ */
 export async function getProfile(profileId: string): Promise<Profile | null> {
-  const { data } = await copilotDb().from('copilot_profiles').select('*').eq('id', profileId).maybeSingle();
+  const { data, error } = await copilotDb().from('copilot_profiles').select('*').eq('id', profileId).maybeSingle();
+  if (error) throw new Error(describeDbError(error, 'Could not read your account just now.'));
   return (data as Profile | null) ?? null;
 }
 

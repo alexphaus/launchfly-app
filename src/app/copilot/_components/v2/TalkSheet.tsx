@@ -152,7 +152,7 @@ export default function TalkSheet({ said, why, voice, book, day, home, d, action
           <span className="cp2-kick ok">Logged</span>
           <h3>{shown.what}</h3>
           <p className="desc">
-            {waiting ? (book.outbox.sending ? 'Saving…' : 'Kept on this phone. It is sent when you’re back online.')
+            {waiting ? (book.outbox.sending ? 'Saving…' : 'Kept on this phone, and sent as soon as it can be.')
               : b?.balance ? `You have ${bookMoney(b.balance.amount, b.currency)} left.${c && (c.state === 'short' || c.state === 'covered') ? ` ${coverTitle(c)}` : ''}` : ''}
           </p>
           {shown.more.length > 0 && <p className="cp2-small">Also heard {shown.more.map((n) => bookMoney(n, shown.currency)).join(', ')}. Say {shown.more.length === 1 ? 'that one' : 'those'} next.</p>}

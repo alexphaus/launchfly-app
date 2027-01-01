@@ -142,7 +142,9 @@ async function networkThenKept(request, path) {
     const res = await fetch(request);
     // Only the page itself: a redirect is the sign-in, not a page to keep.
     if (res.ok && res.status === 200 && !res.redirected) await cache.put(path, res.clone());
-    return res;
+    // The server is there and cannot answer: the last page that worked, which
+    // reads its own figures again and says how old the ones on it are.
+    return (res.status >= 500 && await cache.match(path)) || res;
   } catch (e) {
     const kept = await cache.match(path);
     if (kept) return kept;

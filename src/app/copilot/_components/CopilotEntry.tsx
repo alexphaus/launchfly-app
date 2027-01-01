@@ -20,6 +20,10 @@ export default async function CopilotEntry({ layout = 'two' }: { layout?: 'two' 
       home = await loadHome(pid);
     } catch (err) {
       console.error('[copilot] loadHome failed', err);
+      // /copilot2 answers this as an error page (copilot2/error.tsx), with an
+      // error's status: the offline worker keeps every page that came back fine
+      // (public/sw.js), and would have kept this one over the last good one.
+      if (layout === 'four') throw err;
       return (
         <div className="cp-frame">
           <div className="cp-setup">

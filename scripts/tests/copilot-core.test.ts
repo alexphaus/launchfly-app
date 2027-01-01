@@ -14031,3 +14031,59 @@ async function startSuite() {
   console.log('copilot-core: first run checks passed');
 }
 startSuite().catch((e) => { console.error(e); process.exit(1); });
+
+/* ─── When nothing answers: the page kept on the phone, and who is told they are new (public/sw.js, base.ts) ─── */
+import offVm from 'node:vm';
+
+async function offlineSuite() {
+  const { readFileSync } = await import('node:fs');
+  const origin = 'https://app.test';
+  // The worker itself, against a stand-in for the browser's cache and network.
+  const stores = new Map<string, Map<string, Response>>();
+  const at = (r: string | { url: string }) => new URL(typeof r === 'string' ? r : r.url, origin).href;
+  const caches = {
+    async open(name: string) {
+      const m = stores.get(name) ?? new Map<string, Response>();
+      stores.set(name, m);
+      return {
+        match: async (r: string | { url: string }) => m.get(at(r))?.clone(),
+        put: async (r: string | { url: string }, x: Response) => { m.set(at(r), x); },
+        keys: async () => [...m.keys()].map((url) => ({ url })),
+        delete: async (r: { url: string }) => m.delete(at(r)),
+      };
+    },
+  };
+  let net: (r: { url: string }) => Promise<Response>;
+  const on: Record<string, (e: unknown) => void> = {};
+  const self = { addEventListener: (k: string, f: (e: unknown) => void) => { on[k] = f; }, location: { origin } };
+  offVm.runInNewContext(readFileSync('public/sw.js', 'utf8'), { self, caches, clients: {}, URL, Response, fetch: (r: { url: string }) => net(r) });
+  const open = (path: string, mode = 'navigate') => {
+    let out: Promise<Response> | undefined;
+    on.fetch({ request: { url: origin + path, mode, method: 'GET' }, respondWith: (x: Promise<Response>) => { out = x; } });
+    return out!;
+  };
+  const text = async (path: string, mode?: string) => (await open(path, mode)).text();
+  const down = async () => { throw new TypeError('offline'); };
+
+  net = async (r) => (r.url.includes('/_next/static/') ? new Response('script', { headers: { 'cache-control': 'public, immutable' } }) : new Response('today'));
+  await open('/copilot2');
+  await open('/_next/static/a.js', 'no-cors');
+  net = down;
+  assert.equal(await text('/copilot2'), 'today');
+  assert.equal(await text('/copilot2?tab=money'), 'today', 'a shortcut opens offline too');
+  assert.equal(await text('/_next/static/a.js', 'no-cors'), 'script');
+  await assert.rejects(open('/api/copilot/money/book', 'cors'), 'figures are never answered from a cache');
+  // Nothing worse is kept over it: not an error, not the sign-in a redirect led to.
+  net = async () => new Response('broken', { status: 500 });
+  assert.equal(await text('/copilot2'), 'today', 'a server that cannot answer shows the last page that worked');
+  net = async () => { const r = new Response('sign in'); Object.defineProperty(r, 'redirected', { value: true }); return r; };
+  await open('/copilot2');
+  net = down;
+  assert.equal(await text('/copilot2'), 'today');
+
+  // A read that failed is not "no such account": told that, the app offers its owner a new one.
+  assert.match(readFileSync('src/lib/copilot/base.ts', 'utf8'), /if \(error\) throw new Error\(describeDbError\(error, 'Could not read your account/);
+  assert.match(readFileSync('src/app/copilot/_components/CopilotEntry.tsx', 'utf8'), /if \(layout === 'four'\) throw err;/);
+  console.log('copilot-core: offline and unreachable checks passed');
+}
+offlineSuite().catch((e) => { console.error(e); process.exit(1); });

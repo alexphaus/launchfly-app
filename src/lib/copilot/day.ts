@@ -21,7 +21,8 @@ export const SLEEP_EVENT = 'sleep_logged';
 export const TEST_EVENT = 'day_test';
 export const ASKED_EVENT = 'today_asked';
 export const NOTICED_OFF_EVENT = 'noticed_off';
-export const DAY_EVENTS = [SLEEP_EVENT, TEST_EVENT, ASKED_EVENT, NOTICED_OFF_EVENT] as const;
+export const BILL_ASK_EVENT = 'bill_ask';
+export const DAY_EVENTS = [SLEEP_EVENT, TEST_EVENT, ASKED_EVENT, NOTICED_OFF_EVENT, BILL_ASK_EVENT] as const;
 
 export const SLEPT = ['bad', 'ok', 'well'] as const;
 export type Slept = (typeof SLEPT)[number];
@@ -63,6 +64,24 @@ export interface AskedFor {
   on: string;
 }
 
+/**
+ * A bill somebody was asked to wait for (money/whatif.ts), and what they said.
+ * Only the person hears the answer, so it is asked for once and kept: the bill
+ * moves on a yes, and next time the card can say how it went.
+ */
+export interface BillAsk {
+  id: string;
+  /** What the bill is in the book (money/bills.ts BillSource), so that a yes moves that one. */
+  src: { kind: 'row' | 'debt' | 'rhythm'; id: string };
+  name: string;
+  from: string;
+  to: string;
+  /** The day it was asked. */
+  on: string;
+  /** Null until they answer. */
+  yes: boolean | null;
+}
+
 export interface DayHome {
   today: string;
   /** How they slept the night before each day, last SLEEP_KEPT days. */
@@ -71,6 +90,8 @@ export interface DayHome {
   tests: DayTest[];
   /** Who was asked for money, latest per debt. */
   asked: AskedFor[];
+  /** Bills asked about, newest first. Optional: a page kept on a phone can be from before it. */
+  billAsks?: BillAsk[];
   /** Patterns set aside, and until when. */
   off: Record<string, string>;
   /** Why it could not be read, said on the screen; null when it was. */
@@ -80,7 +101,7 @@ export interface DayHome {
 export const SLEEP_KEPT = 120;
 export interface DayEventRow { id?: number | string; event_type: string; payload: unknown; created_at: string }
 
-export const emptyDay = (today: string, unreadable: string | null = null): DayHome => ({ today, sleep: {}, tests: [], asked: [], off: {}, unreadable });
+export const emptyDay = (today: string, unreadable: string | null = null): DayHome => ({ today, sleep: {}, tests: [], asked: [], billAsks: [], off: {}, unreadable });
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, max) : '');
@@ -102,6 +123,7 @@ function foldInto(was: DayHome, rows: ReadonlyArray<{ event_type: string; payloa
   // Kept newest first on the day, and folded oldest first.
   const tests = new Map([...was.tests].reverse().map((t) => [t.id, { ...t, checks: { ...t.checks } }]));
   const asked = new Map([...was.asked].reverse().map((a) => [a.debt, a]));
+  const bills = new Map([...(was.billAsks ?? [])].reverse().map((a) => [a.id, a]));
   const since = shiftDay(today, -SLEEP_KEPT);
   for (const r of rows) {
     const p = obj(r.payload);
@@ -116,10 +138,30 @@ function foldInto(was: DayHome, rows: ReadonlyArray<{ event_type: string; payloa
       if (on && key) off[key] = shiftDay(on, NOTICED_OFF_DAYS);
     } else if (r.event_type === TEST_EVENT) {
       foldTest(tests, p, on);
+    } else if (r.event_type === BILL_ASK_EVENT) {
+      foldBillAsk(bills, p, on);
     }
   }
-  return { ...was, sleep, off, tests: [...tests.values()].reverse(), asked: [...asked.values()].reverse() };
+  return { ...was, sleep, off, tests: [...tests.values()].reverse(), asked: [...asked.values()].reverse(), billAsks: [...bills.values()].reverse() };
 }
+
+function foldBillAsk(bills: Map<string, BillAsk>, p: Record<string, unknown>, on: string | null): void {
+  const id = str(p.id, 64);
+  const had = bills.get(id);
+  if (p.do === 'answer') {
+    if (had && typeof p.yes === 'boolean') bills.set(id, { ...had, yes: p.yes });
+    return;
+  }
+  const ref = str(p.ref, REF_MAX);
+  const name = str(p.name, 80);
+  if (p.do !== 'ask' || had || !ID.test(id) || !on || !isBillKind(p.kind) || !ref || !name || !isIsoDay(p.from) || !isIsoDay(p.to)) return;
+  // Asked again before they answered: one question is waiting, not two.
+  for (const [k, a] of bills) if (a.yes == null && a.src.kind === p.kind && a.src.id === ref) bills.delete(k);
+  bills.set(id, { id, src: { kind: p.kind, id: ref }, name, from: p.from, to: p.to, on, yes: null });
+}
+const isBillKind = (v: unknown): v is BillAsk['src']['kind'] => v === 'row' || v === 'debt' || v === 'rhythm';
+/** A rhythm is named by its payee's key, which can be as long as a statement's line. */
+const REF_MAX = 200;
 
 function foldTest(tests: Map<string, DayTest>, p: Record<string, unknown>, on: string | null): void {
   const id = str(p.id, 64);
@@ -176,6 +218,17 @@ export function dayWrite(raw: Record<string, unknown>, now: DayHome): { ok: true
     case 'asked': {
       const debt = str(raw.debt, 64);
       return debt ? event(ASKED_EVENT, { on, debt, name: str(raw.name, 80) }) : no('Who did you ask?');
+    }
+    case 'bill_asked': {
+      const ref = str(raw.ref, REF_MAX);
+      const name = str(raw.name, 80);
+      if (!ID.test(id) || !isBillKind(raw.kind) || !ref || !name) return no('Which bill did you ask about?');
+      if (!isIsoDay(raw.from) || !isIsoDay(raw.to) || raw.to <= today) return no('Which day did you ask for?');
+      return event(BILL_ASK_EVENT, { do: 'ask', id, on, kind: raw.kind, ref, name, from: raw.from, to: raw.to });
+    }
+    case 'bill_answer': {
+      if (!(now.billAsks ?? []).some((a) => a.id === id)) return no('That question is not open any more.');
+      return typeof raw.yes === 'boolean' ? event(BILL_ASK_EVENT, { do: 'answer', id, on, yes: raw.yes }) : no('Yes or no?');
     }
     case 'noticed_off': {
       const key = str(raw.key, 40);

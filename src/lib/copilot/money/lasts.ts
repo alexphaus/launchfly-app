@@ -115,7 +115,8 @@ function walk(cash: number, today: string, bills: Bill[], takes: (on: string, i:
   for (; days < LASTS_MAX_DAYS; days++) {
     const on = addDay(today, days);
     const bill = due.get(on) ?? [];
-    met.push(...bill);
+    // The name, the sum and the day: what a bill is behind them is for the card that can change it.
+    met.push(...bill.map((b) => ({ on: b.on, amount: b.amount, name: b.name })));
     left -= takes(on, days) + bill.reduce((a, b) => a + b.amount, 0);
     // Half a cent: a day short by the rounding of eighteen subtractions is not short.
     if (left < -0.005) break;

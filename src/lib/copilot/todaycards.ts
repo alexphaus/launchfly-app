@@ -12,12 +12,13 @@
 //
 // Pure: no DB. copilot-core.test.ts holds it.
 
-import { checkDay, isOver, runningTest, type DayHome, type DayTest } from './day';
+import { checkDay, isOver, runningTest, type BillAsk, type DayHome, type DayTest } from './day';
 import { shiftDay } from './focus';
 import { bookMoney } from './money/book';
 import { dayWord, type Cover, type Debtor } from './money/cover';
 import { dayLabel } from './money/ledger';
 import type { OwedLine } from './money/owed';
+import { waitingAsk } from './money/whatif';
 import type { Noticed } from './noticed';
 
 export const TODAY_MAX = 3;
@@ -25,6 +26,8 @@ export const TODAY_MAX = 3;
 export const ASKED_FRESH_DAYS = 7;
 
 export type TodayCard =
+  /** Somebody was asked to wait for a bill: what did they say? */
+  | { kind: 'reply'; key: string; ask: BillAsk }
   /** `who` is the one to ask now; `asked` when they already were, and on which day. */
   | { kind: 'money'; key: string; cover: Cover; asked: { debtor: Debtor; on: string } | null }
   | { kind: 'late'; key: string; line: OwedLine; asked: string | null }
@@ -56,6 +59,9 @@ export function todayAll(i: TodayInput): TodayCard[] {
     const a = i.day.asked.find((x) => x.debt === id);
     return a && a.on >= shiftDay(i.today, -ASKED_FRESH_DAYS) ? a.on : null;
   };
+  // Before the gap itself: a yes moves the bill, and the gap under it would be yesterday's.
+  const ask = waitingAsk(i.day.billAsks, i.today);
+  if (ask) out.push({ kind: 'reply', key: `reply:${ask.id}`, ask });
   if (i.cover) {
     const asked = i.cover.state === 'short'
       ? i.cover.who.map((d) => ({ debtor: d, on: freshAsk(d.id) })).find((x): x is { debtor: Debtor; on: string } => !!x.on) ?? null

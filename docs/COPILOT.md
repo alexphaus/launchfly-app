@@ -297,7 +297,7 @@ has one job, **never be short on rent again**, and the tabs are what serve it.
 
 | Tab | The question | Made of |
 | --- | --- | --- |
-| Today (`today`) | will what I have cover the next bill, and who can I ask | `todaycards.ts`, `money/cover.ts`, `TodayTab.tsx` |
+| Today (`today`) | will what I have cover the next bill, and who can I ask | `todaycards.ts`, `money/cover.ts`, `money/whatif.ts`, `TodayTab.tsx`, `WhatIf.tsx` |
 | Money (`money`) | where did it go, how long does it last | **The money book**, unchanged |
 | You (`you`) | what works for me, what am I testing, what should I stop | `day.ts`, `noticed.ts`, `WorksTab.tsx` |
 
@@ -320,13 +320,33 @@ opened. A card exists because a row does; most days have fewer than three.
   phone's share sheet. Nothing is sent from here (invariant 4). Somebody asked is
   kept (`today_asked`) and for `ASKED_FRESH_DAYS` the card asks whether it came.
   Covered, it says so. With no balance or no bill, the card asks for the one missing.
+- *Short, it is a "what if"* (`money/whatif.ts`, `WhatIf.tsx`): the next two weeks as a
+  line, up to four things that could be done, and the line drawn again with the ticked
+  ones in it. Other assistants can already say "ask your landlord"; they have no
+  balance, bills and daily spending to say what it would come to. The choices are rows:
+  somebody who owes them, the biggest bill that can wait `MOVE_DAYS` (7), one to go
+  without, and last what is still missing. Never offered: going without rent, food,
+  medicine, utilities, insurance or a loan; anything about a bill a machine charges for
+  a server; a bill asked about in the last 20 days; a row off a statement. Until
+  something is ticked the headline is the gap as `cover.ts` says it, bills alone; the
+  line also takes off a usual day, only when there is a habit to read it from, and the
+  card says which. Ticking does nothing by itself: the button goes through the ticked
+  ones one at a time, and a bill leaves the book only on "I cancelled it".
+- *Somebody asked about a bill* is a card until they answer, for a week or until the day
+  asked for: "Did your landlord say yes?" Yes moves the bill (`action=move`,
+  `bookstore.ts moveBill`), then keeps the answer; if the move fails the question stays.
+  No brings the gap back without that choice. Next month the choice says how it went.
+  A monthly row moved has its next turn written first, so the month after is not lost;
+  a bill known only by its rhythm is written ahead under the payee's own key, which
+  `billsAhead` takes as that turn of it.
 - *Then* a test's check-in or its verdict; then the one person latest in paying, when
   the first card is not already about them; then a pattern noticed.
 - *After a bad night*, the money card alone, whatever else waits.
 - What is put away stays away for the day, on that phone (`cp2.today.<pid>`).
 
 **One-tap answers** (`day.ts`, `daystore.ts`, `useDay.ts`) are `copilot_events` rows,
-so they need no migration: `sleep_logged`, `day_test`, `today_asked`, `noticed_off`.
+so they need no migration: `sleep_logged`, `day_test`, `today_asked`, `noticed_off`,
+`bill_ask`.
 They are folded in the order written, so the last answer for a day stands and
 sending one twice is harmless. None is read into a model's prompt. Drawn at once and
 sent behind; with no connection they wait in `cp2.day.queue.<pid>`. One the server

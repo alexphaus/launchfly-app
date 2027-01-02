@@ -25,9 +25,16 @@ import { rowKey } from './statement';
 const SAME_BILL = 0.2;
 
 export type BillRule = Repeat | 'fortnight' | null;
-export interface Bill { on: string; amount: number; key: string; name: string; rule: BillRule }
-/** One bill on one day. */
-export interface BillDue { on: string; amount: number; name: string }
+/**
+ * What a bill is behind its amount, so that one can be moved or taken out where
+ * it really is (bookstore.ts moveBill): a row in the book, a debt, or a rhythm,
+ * which is no row at all and is named by its payee's key. `every` is the row's
+ * own repeat, kept when an earlier turn has lost its rule to a later one.
+ */
+export interface BillSource { kind: 'row' | 'debt' | 'rhythm'; id: string; every: 'week' | 'fortnight' | 'month' | null }
+export interface Bill { on: string; amount: number; key: string; name: string; rule: BillRule; src?: BillSource }
+/** One bill on one day. `src` only on the turn that is there to change: the ones after it are this one carried forward. */
+export interface BillDue { on: string; amount: number; name: string; src?: BillSource }
 
 export interface BillsInput {
   /** The currency the amounts come out in, a code. */
@@ -38,7 +45,7 @@ export interface BillsInput {
   repeats: Record<string, string>;
   /** Rhythms found in the rows, in `currency`. */
   recurring: Recurring[];
-  obligations: ReadonlyArray<Pick<Obligation, 'direction' | 'status' | 'amount' | 'currency' | 'due_on' | 'counterparty'>>;
+  obligations: ReadonlyArray<Pick<Obligation, 'direction' | 'status' | 'amount' | 'currency' | 'due_on' | 'counterparty'> & { id?: string }>;
   /** The person's own accounts: money moved, not spent. */
   own: ReadonlySet<string>;
   nameOf: (key: string) => string;
@@ -71,7 +78,10 @@ export function billsAhead(input: BillsInput): { bills: Bill[]; debts: Bill[]; u
   for (const t of input.txs) {
     if (t.amount >= 0 || t.on <= today || input.own.has(t.key)) continue;
     const amount = into(-t.amount, t.currency, t.on);
-    if (amount != null) planned.push({ on: t.on, amount, key: t.key, name: input.nameOf(t.key), rule: parseRepeat(input.repeats[t.id]) });
+    const rule = parseRepeat(input.repeats[t.id]);
+    // A row off a statement stays as the file said, so there is nothing to offer to change about it.
+    const src: BillSource | undefined = t.book && !t.owed ? { kind: 'row', id: t.id, every: rule?.every ?? null } : undefined;
+    if (amount != null) planned.push({ on: t.on, amount, key: t.key, name: input.nameOf(t.key), rule, ...(src ? { src } : {}) });
   }
   // A repeat is carried forward from its latest pending row: an earlier one of the same series would carry it twice.
   const bills: Bill[] = [];
@@ -91,7 +101,7 @@ export function billsAhead(input: BillsInput): { bills: Bill[]; debts: Bill[]; u
     // The same bill already logged ahead by hand is this turn of it.
     const ahead = bills.find((b) => !b.rule && sameBill(b, r) && Math.abs(daysBetween(b.on, on)) <= 7);
     if (ahead) on = after(rule, ahead.on);
-    bills.push({ on, amount: r.amount, key: r.key, name: r.name, rule });
+    bills.push({ on, amount: r.amount, key: r.key, name: r.name, rule, src: { kind: 'rhythm', id: r.key, every: r.every } });
   }
 
   // A debt is the same as a bill above only under the same name, and one bill
@@ -109,7 +119,7 @@ export function billsAhead(input: BillsInput): { bills: Bill[]; debts: Bill[]; u
     const key = rowKey({ description: o.counterparty, counterparty: null });
     const twin = [...free].find((b) => sameBill(b, { key, amount }) && Math.abs(daysBetween(b.on, on)) <= 3);
     if (twin) { free.delete(twin); continue; }
-    debts.push({ on, amount, key, name: o.counterparty, rule: null });
+    debts.push({ on, amount, key, name: o.counterparty, rule: null, ...(o.id ? { src: { kind: 'debt' as const, id: o.id, every: null } } : {}) });
   }
   return { bills: [...bills, ...debts], debts, undated };
 }
@@ -119,7 +129,7 @@ export function billsDue(bills: Bill[], today: string, last: string): BillDue[] 
   const out: BillDue[] = [];
   for (const b of bills) {
     for (let on = b.on; on <= last; on = after(b.rule, on)) {
-      if (on > today) out.push({ on, amount: b.amount, name: b.name });
+      if (on > today) out.push({ on, amount: b.amount, name: b.name, ...(b.src && on === b.on ? { src: b.src } : {}) });
       if (!b.rule) break;
     }
   }

@@ -10,18 +10,19 @@
 //
 // A card put away stays away for the day, on this phone. A day is short enough
 // that another phone asking again is no harm, and it is one table fewer.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { SLEPT, SLEPT_LABEL, dayOf, isOver, readLines, readTest, type DayTest, type Slept, type Verdict } from '@/lib/copilot/day';
 import { bookMoney } from '@/lib/copilot/money/book';
-import {
-  afterLine, askMessage, beforeLine, billsWords, coverMoney, coverShare, coverTitle, dayWord, onDay, tightBy, whoLine, type Cover, type Debtor,
-} from '@/lib/copilot/money/cover';
+import { afterLine, askMessage, billsWords, coverMoney, coverShare, coverTitle, dayWord, tightBy, type Cover } from '@/lib/copilot/money/cover';
+import { debtorSum } from '@/lib/copilot/money/whatif';
 import { noticedLine, type Noticed } from '@/lib/copilot/noticed';
 import { REST_KEY, askedLine, countLabel, lateMessage, lateTitle, todayView, type TodayCard, type TodayView } from '@/lib/copilot/todaycards';
 import type { HomeData } from '@/lib/copilot/types';
+import { Ask } from './Ask';
 import { local, newMoveId } from './bookLocal';
 import { BalanceForm, type Book } from './MoneyTab';
 import type { Day } from './useDay';
+import { ReplyCard, WhatIfCard } from './WhatIf';
 
 /* ─── What is put away for the day ────────────────────────────────────────── */
 
@@ -35,17 +36,21 @@ function useGone(pid: string, today: string) {
     } catch { setGone([]); }
   }, [pid, today]);
   const keep = useCallback((next: string[]) => { setGone(next); local.set(goneKey(pid), next.length ? JSON.stringify({ on: today, gone: next }) : null); }, [pid, today]);
-  return { gone, put: (key: string) => keep([...new Set([...gone, key])]), again: () => keep([]) };
+  return {
+    gone, put: (key: string) => keep([...new Set([...gone, key])]), again: () => keep([]),
+    /** The money card back on the pile: what it was put away to wait for has been answered. */
+    money: () => keep(gone.filter((k) => !k.startsWith('money:'))),
+  };
 }
 
 export type Today = ReturnType<typeof useTodayCards>;
 /** Held by the shell: the header says how many are left, and another tab and back must not deal them again. */
 export function useTodayCards(home: HomeData, book: Book, day: Day, today: string) {
-  const { gone, put, again } = useGone(home.profile.id, today);
+  const { gone, put, again, money } = useGone(home.profile.id, today);
   const b = book.book;
   const cover = useMemo(() => coverFor(b?.ready ? b.cover : undefined, today), [b, today]);
   const view = useMemo(() => todayView({ today, cover, owed: b?.owed?.ready ? b.owed.lines : [], day: day.day, noticed: home.noticed ?? null, gone }), [today, cover, b, day.day, home.noticed, gone]);
-  return { view, cover, put, again, label: b || book.error ? countLabel(view) : null };
+  return { view, cover, put, again, money, label: b || book.error ? countLabel(view) : null };
 }
 
 /** The sum as it stands today: kept on the phone, "tomorrow" was written yesterday. One whose bill has gone by is no answer any more. */
@@ -64,7 +69,10 @@ export default function TodayTab({ home, book, day, t, today, online, say }: {
   useEffect(() => { void load(); }, [load]);
   const b = book.book;
   const { view } = t;
-  const card = view.cards[0] ?? null;
+  // A card being gone through stays up as it was dealt: the first of three things
+  // done changes the gap, and a new card would drop the other two.
+  const [held, setHeld] = useState<TodayCard | null>(null);
+  const card = held ?? view.cards[0] ?? null;
   const slept = day.day.sleep[today];
   const top = (
     <>
@@ -89,7 +97,7 @@ export default function TodayTab({ home, book, day, t, today, online, say }: {
       {top}
       {!b.ready && <section className="cp2-tcard"><h2>Your money is not set up here yet.</h2><p>{b.notReady}</p></section>}
       {b.ready && (card
-        ? <CardOf key={view.rest ? REST_KEY : card.key} card={card} t={t} home={home} book={book} day={day} today={today} say={say} />
+        ? <CardOf key={view.rest && !held ? REST_KEY : card.key} card={card} hold={setHeld} held={!!held} t={t} home={home} book={book} day={day} today={today} say={say} />
         : <Done view={view} t={t} day={day} today={today} unknown={!t.cover && b.started} />)}
     </div>
   );
@@ -133,64 +141,18 @@ function Done({ view, t, day, today, unknown }: { view: TodayView; t: Today; day
   );
 }
 
-interface CardProps { t: Today; home: HomeData; book: Book; day: Day; today: string; say: (m: string) => void }
+interface CardProps { t: Today; home: HomeData; book: Book; day: Day; today: string; say: (m: string) => void; hold: (c: TodayCard | null) => void; held: boolean }
 
 function CardOf({ card, ...p }: { card: TodayCard } & CardProps) {
-  if (p.t.view.rest && card.kind === 'money') return <RestCard card={card} {...p} />;
+  if (p.t.view.rest && !p.held && card.kind === 'money') return <RestCard card={card} {...p} />;
   switch (card.kind) {
     case 'money': return <MoneyCard card={card} {...p} />;
+    case 'reply': return <ReplyCard ask={card.ask} book={p.book} day={p.day} today={p.today} put={() => p.t.put(card.key)} back={p.t.money} />;
     case 'late': return <LateCard card={card} {...p} />;
     case 'check': return <CheckCard card={card} {...p} />;
     case 'over': return <OverCard card={card} {...p} />;
     case 'noticed': return <NoticedCard n={card.noticed} cardKey={card.key} {...p} />;
   }
-}
-
-/* ─── The message, and sending it from their own app ──────────────────────── */
-
-/**
- * The message as a bubble that can be typed in, and the ways out of the app
- * with it. `sent` runs when it has left — handed to the app they picked, or
- * copied and then said to be sent — and never on a share sheet closed unused.
- */
-function Ask({ name, text, sent, later, laterLabel = 'Not now', dark, say }: {
-  name: string; text: string; sent: () => void; later: () => void; laterLabel?: string; dark?: boolean; say: (m: string) => void;
-}) {
-  const [msg, setMsg] = useState(text);
-  const [copied, setCopied] = useState(false);
-  // Known only in the browser: until then the button is the one every browser has.
-  const [canShare, setCanShare] = useState(false);
-  useEffect(() => { setCanShare(typeof navigator.share === 'function'); }, []);
-  const first = name.trim().split(/\s+/)[0];
-  const box = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { const el = box.current; if (el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px`; } }, [msg]);
-
-  const share = async () => {
-    try { await navigator.share({ text: msg }); sent(); } catch (e) {
-      // Closed without picking an app is an answer too: nothing went, and nothing is said about it.
-      if ((e as { name?: string })?.name !== 'AbortError') { setCanShare(false); say('This phone could not open your apps. Copy it instead.'); }
-    }
-  };
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(msg); setCopied(true); say(`Copied. Paste it to ${first}.`); } catch {
-      // Refused outright in some in-app browsers: the words are selected, which is the next best thing.
-      box.current?.focus(); box.current?.select(); say('This browser would not copy it. It is selected: copy it by hand.');
-    }
-  };
-  return (
-    <>
-      <textarea ref={box} className={`cp2-bubble${dark ? ' dark' : ''}`} value={msg} rows={2} maxLength={600} aria-label={`Message to ${first}. You can change it.`} onChange={(e) => setMsg(e.target.value)} />
-      <div className="cp2-acts">
-        {copied ? <button className="cp2-go" onClick={sent}>I sent it</button>
-          : canShare ? <button className="cp2-go" disabled={!msg.trim()} onClick={() => void share()}>Send to {first}</button>
-          : <a className="cp2-go" href={`https://wa.me/?text=${encodeURIComponent(msg)}`} target="_blank" rel="noopener noreferrer" onClick={sent}>Open in WhatsApp</a>}
-        <div className="cp2-acts2">
-          <button className="cp2-quiet" disabled={!msg.trim()} onClick={() => void copy()}>{copied ? 'Copy again' : 'Copy message'}</button>
-          <button className="cp2-quiet" onClick={later}>{laterLabel}</button>
-        </div>
-      </div>
-    </>
-  );
 }
 
 /* ─── The money card ──────────────────────────────────────────────────────── */
@@ -209,17 +171,10 @@ function Bar({ c }: { c: Cover }) {
   );
 }
 
-/** The one to ask, when more than one is needed: a tap between names, one message each. */
-function Names({ who, at, set }: { who: Debtor[]; at: number; set: (n: number) => void }) {
-  if (who.length < 2) return null;
-  return <div className="cp2-chips" role="group" aria-label="Message to">{who.map((d, n) => <button key={d.id} className={`cp2-chip${n === at ? ' on' : ''}`} aria-pressed={n === at} onClick={() => set(n)}>{d.name.trim().split(/\s+/)[0]}</button>)}</div>;
-}
-
-function MoneyCard({ card, t, home, book, day, today, say }: { card: Extract<TodayCard, { kind: 'money' }> } & CardProps) {
+function MoneyCard({ card, t, home, book, day, today, say, hold, held }: { card: Extract<TodayCard, { kind: 'money' }> } & CardProps) {
   const c = card.cover;
   const b = book.book!;
-  const [at, setAt] = useState(0);
-  // "Ask again" on somebody asked lately: the message comes back.
+  // "Ask again" on somebody asked lately: the choices come back, with the message among them.
   const [again, setAgain] = useState(false);
   const put = () => t.put(card.key);
   // One more card after this, or the end: what the quiet button moves on to.
@@ -262,62 +217,27 @@ function MoneyCard({ card, t, home, book, day, today, say }: { card: Extract<Tod
     );
   }
 
-  const head = (
-    <>
-      <span className="cp2-kick needs">Needs you</span>
-      <h2>{coverTitle(c)}</h2>
-      <Bar c={c} />
-      {beforeLine(c) && <p className="cp2-small">{beforeLine(c)}</p>}
-      {c.bills[0]?.overdue && c.bills.length === 1 && <p className="cp2-small">It was due {onDay(c.bills[0].overdue, today)}.</p>}
-    </>
-  );
-  if (card.asked && !again) {
+  if (card.asked && !again && !held) {
     const { debtor, on } = card.asked;
     const line = b.owed.lines.find((l) => l.id === debtor.id);
     return (
       <section className="cp2-tcard">
-        {head}
-        <p><b>{askedLine(debtor.name, on, today)}</b> Has the {debtor.own ? bookMoney(debtor.own.amount, debtor.own.currency) : bookMoney(debtor.amount, c.currency)} arrived?</p>
+        <span className="cp2-kick needs">Needs you</span>
+        <h2>{coverTitle(c)}</h2>
+        <Bar c={c} />
+        <p><b>{askedLine(debtor.name, on, today)}</b> Has the {debtorSum(debtor, c)} arrived?</p>
         <div className="cp2-acts">
           <button className="cp2-go" disabled={!line} onClick={() => line && book.openEntry({ kind: 'pay', debt: line })}>Yes, log it</button>
           <div className="cp2-acts2">
-            <button className="cp2-quiet" onClick={() => { setAt(Math.max(0, c.who.findIndex((d) => d.id === debtor.id))); setAgain(true); }}>Ask again</button>
+            <button className="cp2-quiet" onClick={() => setAgain(true)}>See other ways</button>
             <button className="cp2-quiet" onClick={put}>Not yet</button>
           </div>
         </div>
       </section>
     );
   }
-  const who = c.who[at] ?? c.who[0];
-  if (!who) {
-    return (
-      <section className="cp2-tcard">
-        {head}
-        <p>Nobody on your list owes you money. Is a client or a friend still to pay you?</p>
-        <div className="cp2-acts">
-          <button className="cp2-go" onClick={() => book.openEntry({ kind: 'owe', start: { direction: 'in' } })}>Add who owes you</button>
-          <button className="cp2-quiet" onClick={put}>Not now</button>
-        </div>
-      </section>
-    );
-  }
-  return (
-    <section className="cp2-tcard">
-      {head}
-      <p>{whoLine(c)}</p>
-      <Names who={c.who} at={at} set={setAt} />
-      <Ask
-        key={who.id} name={who.name} text={askMessage(c, who)} say={say} later={put}
-        sent={() => {
-          void day.send({ action: 'asked', debt: who.id, name: who.name });
-          // Somebody else still to ask for the same gap: straight on to them.
-          if (at < c.who.length - 1) { setAt(at + 1); setAgain(true); return say(`Next, ${c.who[at + 1].name.trim().split(/\s+/)[0]}.`); }
-          put();
-          say('I’ll ask tomorrow whether it arrived.');
-        }}
-      />
-    </section>
-  );
+  const asked = card.asked ? { id: card.asked.debtor.id, line: askedLine(card.asked.debtor.name, card.asked.on, today) } : null;
+  return <WhatIfCard c={c} asked={asked} home={home} book={book} day={day} today={today} say={say} hold={() => hold(card)} done={() => hold(null)} put={put} />;
 }
 
 /* ─── After a bad night ───────────────────────────────────────────────────── */

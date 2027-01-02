@@ -47,7 +47,7 @@ Three commands, in this order. All three must pass before you say a change works
 
 ```bash
 npx tsc --noEmit                              # strict; catches most of it
-npx tsx scripts/tests/copilot-core.test.ts    # 107 suites, no DB
+npx tsx scripts/tests/copilot-core.test.ts    # 108 suites, no DB
 npm run build                                 # the one that catches route/type drift
 ```
 
@@ -118,7 +118,8 @@ looked after there; the Launchfly half is bundled along and not checked.
 
 **Vercel can serve it too**, and is where a free account has to: Workers Free allows 10 ms
 of CPU and 50 subrequests a request, and one load of the copilot's home passes both
-(error 1102, "Too many subrequests"). Set the project's production branch to `v2.7.1`.
+(error 1102, "Too many subrequests"). Its production branch is `v2.7.2-today` since January
+2027: **a push there is live**.
 `vercel.json` schedules the nightly pass there and only that: the Launchfly `/api/cron/*`
 jobs message people and spend model credits, so they stay off. Leave `CRON_SECRET` off the
 host that is not in use, or the pass runs twice a night. Uploads over 4.5 MB are refused by
@@ -315,7 +316,10 @@ for the day (`cp2.today.<pid>`), and answers not yet sent in `cp2.day.queue.<pid
 clear both for a fresh day. A card opens WhatsApp by clicking a link, so record
 `HTMLAnchorElement.prototype.click` as for the deck. Take the account read away
 (`copilot_profiles` answering 500) as well as the book: `/copilot2` must say it cannot
-open, never show the first run.
+open, never show the first run. The stand-in must answer `select` with those columns only:
+given whole rows, a bill moved on "Yes" (`moveBill`) copies its id into next month's row
+and both move, which the real database does not do. And sign in on another name
+(`sample.localhost:3100`), since cookies are shared between ports of one host.
 
 **Testing the deck (Decide):** a right swipe hands `sms:`, `tel:` and `mailto:` to
 the phone's own apps. Headless Chromium has none, and its "open external app"

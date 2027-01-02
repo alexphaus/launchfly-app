@@ -8,6 +8,7 @@ import type { Obligation } from '../obligations';
 import type { Finance } from '../types';
 import { billsAhead, billsDue, type BillDue } from './bills';
 import { SAFE_DAYS } from './book';
+import { MOVE_ROOM } from './cover';
 import { mainCurrency, ratesNeeded, toCode, type FxTable } from './fx';
 import { loadRates } from './fxstore';
 import { addDay, moneyRead, type LedgerTx } from './ledger';
@@ -68,6 +69,8 @@ export async function loadOwed(profileId: string): Promise<{ ready: boolean; row
 export interface Ahead {
   /** What is due inside safe-to-spend's days, in the book's currency. */
   due: BillDue[];
+  /** The same and a little past it: a bill put off by a week has to land somewhere still looked at, or moving it reads as paying it (whatif.ts). */
+  further: BillDue[];
   /** Owed with no date, in the book's currency. */
   undated: number;
   owed: Obligation[];
@@ -101,5 +104,5 @@ export async function loadAhead(profileId: string, finance: Finance | null | und
     own: new Set(rows.payees.filter((p) => p.role === 'self').map((p) => p.key)),
     nameOf: (key) => names.get(key) || displayName(key),
   });
-  return { due: billsDue(bills, today, addDay(today, SAFE_DAYS - 1)), undated, owed: owed.rows, owedReady: owed.ready, main, fx: fx.table, txs: rows.txs };
+  return { due: billsDue(bills, today, addDay(today, SAFE_DAYS - 1)), further: billsDue(bills, today, addDay(today, SAFE_DAYS - 1 + MOVE_ROOM)), undated, owed: owed.rows, owedReady: owed.ready, main, fx: fx.table, txs: rows.txs };
 }

@@ -22,11 +22,11 @@ import { copilotDb, describeDbError, todayIso } from '../db';
 import type { Obligation } from '../obligations';
 import type { BookAnchorRow, Finance, Profile } from '../types';
 import {
-  anchorOf, bookCategories, bookView, checkEntry, convertEntry, parseRepeat, repeatValue, repeatsDue, safeToSpend, seriesDay, shiftMonth,
+  anchorOf, bookCategories, bookView, checkEntry, convertEntry, nextRepeat, parseRepeat, repeatValue, repeatsDue, safeToSpend, seriesDay, shiftMonth,
   type BookAnchor, type BookRow, type BookView, type SafeToSpend,
 } from './book';
-import { coverNext, type Cover } from './cover';
-import { currencyForZone, dayLabel } from './ledger';
+import { MOVE_DAYS, coverNext, type Cover } from './cover';
+import { currencyForZone, dayLabel, daysBetween } from './ledger';
 import { latestRate, mainCurrency, toCode } from './fx';
 import { loadRates } from './fxstore';
 import { OWED_CATEGORY, checkOwed, owedFingerprint, owedOf, owedView, paidOf, statusAfter, type OwedPayment, type OwedView } from './owed';
@@ -281,7 +281,7 @@ export async function loadBook(profileId: string, opts: { month?: string | null;
     owed: { ready: !!ahead?.owedReady, ...owedView(ahead?.owed ?? [], { main, view: view.view, fx: owedFx ?? { pairs: new Map() }, today }) },
     // In the book's own currency whatever the screen shows: a gap in pesos is closed in pesos.
     cover: coverNext({
-      currency, today, balance: balanceNow, due: ahead?.due ?? [], owed: ahead?.owed ?? [], main,
+      currency, today, balance: balanceNow, due: ahead?.due ?? [], further: ahead?.further, owed: ahead?.owed ?? [], main,
       fx: ahead?.fx ?? { pairs: new Map() }, spentToday: view.safe?.spentToday,
     }),
   };
@@ -534,6 +534,84 @@ export async function deleteEntry(profileId: string, id: string): Promise<{ stop
   if (debt && payments) await settleOwed(profileId, debt, payments);
   settleLater(profileId);
   return { stopped: stops };
+}
+
+/**
+ * A bill put off, once whoever is owed it said yes: to `to`, and only this turn
+ * of it. Where it is kept decides how (bills.ts BillSource).
+ *
+ *   row     its day changes. One that repeats has its next turn written first:
+ *           a rent of the 30th moved to the 6th would otherwise be counted on
+ *           from the 6th, and the month in between would never be asked for.
+ *   debt    its date changes.
+ *   rhythm  there is no row to change, so the turn is written ahead under the
+ *           payee's own key. billsAhead takes a bill logged by hand within a week
+ *           of a rhythm's day as that turn of it, which is why it is a week.
+ *
+ * Sent twice, after an answer lost on the way, it is moved once.
+ */
+export async function moveBill(profileId: string, body: Record<string, unknown>): Promise<void> {
+  const { profile, anchor, today } = await bookOf(profileId);
+  const id = typeof body.id === 'string' ? body.id : '';
+  const to = typeof body.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.to) && !Number.isNaN(Date.parse(`${body.to}T00:00:00Z`)) ? body.to : null;
+  if (!id || !to) throw new MoneyRefusal('Which bill, and to which day?');
+  if (to <= today) throw new MoneyRefusal('That day has come already. Change the bill on the Money tab.');
+  if (daysBetween(today, to) > 62) throw new MoneyRefusal('That is too far ahead. Change the bill on the Money tab.');
+  const db = copilotDb();
+
+  if (body.kind === 'debt') {
+    const debt = await owedRow(profileId, id);
+    if (!debt || debt.status !== 'open') throw new MoneyRefusal('That debt is not open any more.');
+    const { error } = await db.from('copilot_obligations').update({ due_on: to }).eq('profile_id', profileId).eq('id', debt.id);
+    if (error) throw new Error(describeDbError(error, 'Could not move that.'));
+  } else if (body.kind === 'row') {
+    if (!UUID.test(id)) throw new MoneyRefusal('That bill is not in your book any more.');
+    const row = await loggedRow(profileId, id);
+    if (owedOf(row.fingerprint)) throw new MoneyRefusal('That is a payment already made, not a bill.');
+    if (row.posted_on !== to) {
+      const rule = parseRepeat(row.repeat);
+      if (rule?.every === 'week') throw new MoneyRefusal('It is due again within the week, so there is nowhere to move it to.');
+      const series = seriesOf(row.fingerprint);
+      if (rule && series) await writeNextTurn(profileId, id, series, nextRepeat(rule, seriesDay(row.posted_on, row.fingerprint)));
+      const { error } = await db.from('copilot_transactions').update({ posted_on: to }).eq('profile_id', profileId).eq('id', id);
+      if (error) throw new Error(describeDbError(error, 'Could not move that.'));
+    }
+  } else if (body.kind === 'rhythm') {
+    if (typeof body.new !== 'string' || !UUID.test(body.new)) throw new MoneyRefusal('That could not be moved. Try again.');
+    const fingerprint = `book:${body.new.toLowerCase()}`;
+    const had = await db.from('copilot_transactions').select('id').eq('profile_id', profileId).eq('fingerprint', fingerprint).maybeSingle();
+    if (had.error) throw new Error(describeDbError(had.error, 'Could not read your book.'));
+    if (!had.data) {
+      const bill = (await loadAhead(profileId, profile.finance, anchor.currency, today)).due.find((b) => b.src?.kind === 'rhythm' && b.src.id === id);
+      if (!bill) throw new MoneyRefusal('That bill is not ahead of you any more.');
+      // Further than that and the rhythm's own day would be counted beside it: the rent, twice.
+      if (Math.abs(daysBetween(bill.on, to)) > MOVE_DAYS) throw new MoneyRefusal('That is more than a week from its day. Add it on the Money tab.');
+      const { error } = await db.from('copilot_transactions').upsert({
+        profile_id: profileId, account_id: await bookAccount(profileId, anchor.currency), import_id: null, fingerprint, balance_after: null,
+        posted_on: to, amount: -Math.round(bill.amount * 100) / 100, currency: anchor.currency, description: bill.name, counterparty_key: id,
+        category: null, note: bill.name, repeat: null,
+      }, { onConflict: 'profile_id,fingerprint', ignoreDuplicates: true });
+      if (error) throw isMissingColumn(error) ? new MoneyRefusal(NOT_SET_UP) : new Error(describeDbError(error, 'Could not move that.'));
+    }
+  } else throw new MoneyRefusal('Which bill?');
+  await logEvent(profileId, 'bill_moved', { kind: body.kind, to });
+  settleLater(profileId);
+}
+
+/** The turn after the one being moved, in the book before it moves — unless a later one is there already. */
+async function writeNextTurn(profileId: string, id: string, series: string, on: string): Promise<void> {
+  const db = copilotDb();
+  const later = await db.from('copilot_transactions').select('id').eq('profile_id', profileId)
+    .or(`fingerprint.eq.book:${series},fingerprint.like.repeat:${series}:*`).gte('posted_on', on).limit(1);
+  if (later.error) throw new Error(describeDbError(later.error, 'Could not read its next turn.'));
+  if (later.data?.length) return;
+  const { data: r, error } = await db.from('copilot_transactions')
+    .select('account_id, amount, currency, description, counterparty_key, category, note, repeat').eq('profile_id', profileId).eq('id', id).single();
+  if (error) throw new Error(describeDbError(error, 'Could not read that row.'));
+  const put = await db.from('copilot_transactions').upsert({
+    ...r, profile_id: profileId, import_id: null, fingerprint: `repeat:${series}:${on}`, posted_on: on, balance_after: null,
+  }, { onConflict: 'profile_id,fingerprint', ignoreDuplicates: true });
+  if (put.error) throw new Error(describeDbError(put.error, 'Could not write its next turn, so it was not moved.'));
 }
 
 /**

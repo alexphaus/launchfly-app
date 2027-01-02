@@ -14087,3 +14087,157 @@ async function offlineSuite() {
   console.log('copilot-core: offline and unreachable checks passed');
 }
 offlineSuite().catch((e) => { console.error(e); process.exit(1); });
+
+// ---------------------------------------------------------------- the ways out of a gap, tried before they are done
+
+import {
+  BRING as wiBring, bringWords as wiBringWords, choiceWords as wiWords, choicesFor as wiChoices, countsLine as wiCounts, lookTo as wiLook, moveMessage as wiMsg, moveTitle as wiMoveTitle,
+  replyBill as wiReplyBill, replyTitle as wiReply, usualDay as wiUsual, waitingAsk as wiWaiting, whatIf as wiIf, whatIfTitle as wiTitle, type Choice as WiChoice,
+} from '../../src/lib/copilot/money/whatif';
+import { applyDay as wiApply, dayFromEvents as wiFold, dayWrite as wiWrite, emptyDay as wiEmpty, type BillAsk as WiAsk } from '../../src/lib/copilot/day';
+import { billsAhead as wiAhead, billsDue as wiDue, type BillDue as WiDue } from '../../src/lib/copilot/money/bills';
+import type { CoverInput as WiInput } from '../../src/lib/copilot/money/cover';
+
+/** The card that says what a choice would come to: every figure on it is a sum over the bills, the balance and a usual day. */
+async function whatIfSuite() {
+  const today = '2027-01-02'; // a Saturday
+  const row = (id: string, every: 'week' | 'month' | null = 'month') => ({ kind: 'row' as const, id, every });
+  const rent: WiDue = { on: '2027-01-03', amount: 5000, name: 'Rent Room', src: row('rent') };
+  const vps: WiDue = { on: '2027-01-03', amount: 525.6, name: 'Spotify', src: row('vps') };
+  const x: WiDue = { on: '2027-01-05', amount: 2380, name: 'X Premium', src: row('x') };
+  const base: WiInput = { currency: 'PHP', today, balance: 2685.4, due: [rent, vps, x], owed: [], main: 'PHP', fx: { pairs: new Map() } };
+  const c = cvNext(base);
+  const look = (cover: typeof c, choices: WiChoice[], picked: string[], usual: number | null = null) => {
+    const w = wiIf(cover, usual, choices, new Set(picked));
+    return { w, ...wiTitle(cover, w, picked.length > 0) };
+  };
+
+  /* 1. Opened, it is the same gap Money names, and the choices are the person's own bills. */
+  const list = wiChoices(c);
+  assert.deepEqual(list.map((i) => i.key), ['move:row:rent', 'drop:vps']);
+  assert.equal(look(c, list, []).title, cvTitle(c));
+  assert.equal(cvTitle(c), 'You’re ₱2,841 short for Rent Room and Spotify tomorrow.');
+  assert.deepEqual(wiWords(list[0], c), { title: 'Ask for 7 more days on rent', sub: '₱5,000 moves to 10 Jan' });
+  assert.deepEqual(wiWords(list[1], c), { title: 'Cancel Spotify', sub: 'Keeps ₱526 tomorrow' });
+
+  /* 2. Each tick is the sum done again, and a bill put off is still there on the day it lands. */
+  const moved = look(c, list, ['move:row:rent']);
+  assert.equal(moved.title, 'You’re OK until Tuesday. Then you’re ₱221 short for X Premium.');
+  assert.equal(moved.tone, 'blue');
+  assert.equal(moved.w.days[moved.w.days.length - 1].left, -5220.2, 'moved is not paid');
+  const drop = look(c, list, ['drop:vps']);
+  assert.equal(drop.title, 'Still ₱2,315 short for Rent Room tomorrow.');
+  assert.equal(drop.kick, 'Not enough yet');
+  // All of what is missing, and how much of it cannot wait. Brought in, it is enough, and only just.
+  const some = look(c, list, ['move:row:rent', 'drop:vps']);
+  assert.deepEqual(some.w.bring, { amount: 4695, by: '2027-01-10', first: 4695 });
+  assert.deepEqual(wiBringWords(some.w, c), { title: 'Bring in ₱4,695 by 10 Jan', sub: 'What is still missing' });
+  assert.deepEqual(wiBringWords(moved.w, c), { title: 'Bring in ₱5,221 by 16 Jan', sub: '₱221 of it by Tuesday' });
+  const all = look(c, list, ['move:row:rent', 'drop:vps', wiBring]);
+  assert.deepEqual([all.title, all.tone], ['You make it to 16 Jan.', 'ok']);
+  assert.ok(Math.min(...all.w.days.map((d) => d.left)) < 1);
+
+  /* 3. Food is counted off a habit and only off one, and today for what is left of it. */
+  assert.equal(wiUsual(c, { basis: 'habits', perDay: 200, currency: 'PHP' }), 200);
+  assert.equal(wiUsual(c, { basis: 'month', perDay: 200, currency: 'PHP' }), null, 'a monthly average has the rent in it already');
+  assert.equal(wiUsual(c, { basis: 'habits', perDay: 200, currency: 'USD' }), null);
+  assert.match(wiCounts(c, null), /^Bills only\. Food/);
+  assert.equal(wiCounts(c, 200), 'Bills, and your usual ₱200 a day.');
+  const spent = cvNext({ ...base, spentToday: 150 });
+  assert.equal(wiIf(spent, 200, [], new Set()).days[0].left, 2635.4);
+  assert.equal(wiIf(cvNext({ ...base, spentToday: 900 }), 200, [], new Set()).days[0].left, 2685.4, 'a dear morning is already out of the balance');
+  // A day with no bill on it that runs out is the days themselves, and says so.
+  const lean = cvNext({ ...base, balance: 1000, due: [{ ...rent, on: '2027-01-12' }] });
+  assert.equal(look(lean, wiChoices(lean), ['move:row:rent'], 300).title, 'At your usual spending, the money runs out on Tuesday.');
+
+  /* 4. Somebody who owes them comes first, on the day it is needed. */
+  const marco = cvNext({ ...base, owed: [{ id: 'm', direction: 'in', counterparty: 'Marco Reyes', amount: 3000, currency: 'PHP', due_on: '2026-12-30' }] });
+  const withMarco = wiChoices(marco);
+  assert.deepEqual(withMarco.map((i) => i.kind), ['debtor', 'move', 'drop']);
+  assert.deepEqual(wiWords(withMarco[0], marco), { title: 'Ask Marco for ₱3,000', sub: 'Was due on 30 Dec' });
+  const paid = look(marco, withMarco, ['debtor:m']);
+  assert.equal(paid.w.days[0].left, 2685.4, 'not money already here');
+  assert.equal(paid.w.breaks?.on, '2027-01-05');
+  // Four rows at the most, and the last is always what is still missing.
+  const crowd = cvNext({ ...base, owed: ['a', 'b', 'd'].map((id) => ({ id, direction: 'in' as const, counterparty: id, amount: 100, currency: 'PHP', due_on: null })) });
+  assert.deepEqual(wiChoices(crowd).map((i) => i.kind), ['debtor', 'debtor', 'move']);
+
+  /* 5. Never offered: going without what is needed, moving what is due again in the week, or a change with nothing behind it. */
+  const only = (b: Partial<WiDue>) => wiChoices(cvNext({ ...base, balance: 0, due: [{ on: '2027-01-03', amount: 900, name: 'X', src: row('a'), ...b }] })).map((i) => i.kind);
+  for (const name of ['Meralco', 'Medicine for mom', 'Groceries', 'Credit card', 'Internet', 'Home loan']) assert.deepEqual(only({ name }), ['move'], name);
+  assert.deepEqual(only({ name: 'Groceries', src: row('a', 'week') }), [], 'due again before the week is out');
+  assert.deepEqual(only({ name: 'Contabo Vps' }), [], 'a machine charges it: nobody to ask, and a site goes down with it');
+  assert.deepEqual(only({ name: 'Netflix' }), ['drop']);
+  assert.deepEqual(only({ name: 'Netflix', src: { kind: 'rhythm', id: 'NETFLIX', every: 'month' } }), ['move'], 'the book has no row of it to take out');
+  assert.deepEqual(only({ name: 'Rent', src: undefined }), [], 'off a statement: nothing here can change it');
+  // Cancelled goes for the turns after it as well; a thing left out once does not.
+  const weekly = cvNext({ ...base, balance: 100, due: ['2027-01-03', '2027-01-10'].map((on, n) => ({ on, amount: 300, name: 'Gym', ...(n ? {} : { src: row('g', 'week') }) })) });
+  assert.equal(look(weekly, wiChoices(weekly), ['drop:g']).title, 'You make it to 16 Jan.');
+
+  /* 6. The message asks, names the day, and explains nothing. */
+  const ahead = c.ahead!;
+  assert.equal(wiMsg(ahead[0], '2027-01-10', c), 'Hi, could I pay the rent (₱5,000) on 10 Jan instead of tomorrow? Thank you.');
+  assert.equal(wiMoveTitle(ahead[0]), 'Ask your landlord for 7 more days.');
+  const juan = cvNext({ ...base, due: [{ on: '2027-01-03', amount: 2900, name: 'Juan Cruz', src: { kind: 'debt', id: 'j', every: null } }], fx: { pairs: new Map([['USD>PHP', [{ day: '2027-01-01', rate: 58 }]]]) },
+    owed: [{ id: 'j', direction: 'out', counterparty: 'Juan Cruz', amount: 50, currency: 'USD', due_on: '2026-12-20' }] });
+  const ask = wiChoices(juan)[0];
+  assert.ok(ask.kind === 'move' && ask.bill.owed);
+  assert.equal(wiWords(ask, juan).title, 'Ask Juan for 7 more days');
+  assert.equal(wiMsg(ask.bill, ask.to, juan), 'Hi Juan, I still owe you $50. Could I send it on 10 Jan? Thank you.', 'in the money it is owed in, and not as if it were on time');
+  assert.equal(wiMsg({ ...ahead[0], name: 'Internet', on: '2027-01-22' }, '2027-01-29', c), 'Hi, could I pay the internet bill (₱5,000) on 29 Jan instead of the 22nd? Thank you.');
+
+  /* 7. Asked, answered, and remembered; asked about once a turn. */
+  const id = 'ask-number-one';
+  const empty = wiEmpty(today);
+  const sent = wiWrite({ action: 'bill_asked', id, kind: 'row', ref: 'rent', name: 'Rent Room', from: '2027-01-03', to: '2027-01-10' }, empty);
+  assert.ok(sent.ok);
+  const asked = wiApply(empty, sent.write);
+  const waiting = wiWaiting(asked.billAsks, today)!;
+  assert.equal(wiReply(waiting), 'Did your landlord say yes?');
+  assert.equal(wiReplyBill(waiting), 'Rent');
+  assert.deepEqual(wiChoices(c, asked.billAsks).map((i) => i.kind), ['drop'], 'not asked again while they have not answered');
+  assert.equal(wiWaiting(asked.billAsks, '2027-01-10'), null, 'the day it would move to has come: nothing left to ask');
+  assert.ok(!wiWrite({ action: 'bill_asked', id: 'another-one', kind: 'row', ref: 'rent', name: 'Rent', from: '2027-01-03', to: today }, empty).ok);
+  assert.ok(!wiWrite({ action: 'bill_answer', id: 'nobody-asked', yes: true }, asked).ok);
+  const answer = (yes: boolean) => { const w = wiWrite({ action: 'bill_answer', id, yes }, asked); assert.ok(w.ok); return wiApply(asked, w.write).billAsks!; };
+  assert.equal(wiWaiting(answer(true), today), null);
+  assert.deepEqual(wiChoices(c, answer(false)).map((i) => i.kind), ['drop'], 'a no stands for this turn');
+  assert.deepEqual(wiChoices(c, answer(true)).map((i) => i.kind), ['drop'], 'and a landlord who said yes is not asked again the same week');
+  const old = (yes: boolean): WiAsk[] => [{ ...answer(yes)[0], on: '2026-12-03' }];
+  assert.match(wiWords(wiChoices(c, old(true))[0], c).sub, /Last time: yes$/);
+  assert.match(wiWords(wiChoices(c, old(false))[0], c).sub, /Last time: no$/);
+  // The server folds the same rows to the same answer, and asking twice leaves one question.
+  const at = (n: number) => `2027-01-02T0${n}:00:00Z`;
+  const two = wiWrite({ action: 'bill_asked', id: 'ask-number-two', kind: 'row', ref: 'rent', name: 'Rent Room', from: '2027-01-03', to: '2027-01-10' }, asked);
+  assert.ok(two.ok);
+  assert.deepEqual(wiFold([{ ...sent.write, created_at: at(1) }, { ...two.write, created_at: at(2) }], today).billAsks!.map((a) => a.id), ['ask-number-two']);
+
+  /* 8. On Today it comes before the gap it would change. */
+  const dealt = tcAll({ today, cover: c, owed: [], day: asked, noticed: null, gone: [] });
+  assert.deepEqual(dealt.map((d) => d.kind), ['reply', 'money']);
+
+  /* 9. The bills know what is behind them, on the turn that is there to change and no other. */
+  const tx = (tid: string, on: string, amount: number, key: string, book = true) => ({ id: tid, on, amount, currency: 'PHP', key, accountId: null, outcomeId: null, book });
+  const read = (extra: Partial<Parameters<typeof wiAhead>[0]>) => wiDue(wiAhead({ currency: 'PHP', fx: { pairs: new Map() }, today, txs: [], repeats: {}, recurring: [], obligations: [], own: new Set(), nameOf: (k) => k, ...extra }).bills, today, '2027-02-12');
+  const month = read({ txs: [tx('r1', '2027-01-03', -5000, 'RENT')], repeats: { r1: 'monthly@3' } });
+  assert.deepEqual(month.map((b) => [b.on, b.src?.id ?? null]), [['2027-01-03', 'r1'], ['2027-02-03', null]]);
+  // Moved a week with its next turn already written (bookstore.ts moveBill): each month once, and the moved one still says it repeats.
+  const after = read({ txs: [tx('r1', '2027-01-10', -5000, 'RENT'), tx('r2', '2027-02-03', -5000, 'RENT')], repeats: { r1: 'monthly@3', r2: 'monthly@3' } });
+  assert.deepEqual(after.map((b) => [b.on, b.src?.every]), [['2027-01-10', 'month'], ['2027-02-03', 'month']]);
+  // A rhythm has no row: a turn written within the week of its day, under its own key, is that turn.
+  const rhythm = { key: 'RENT', name: 'Rent', amount: 5000, every: 'month' as const, perMonth: 5000, count: 4, last: '2026-12-03', next: '2027-01-03' };
+  assert.deepEqual(read({ recurring: [rhythm] }).map((b) => [b.on, b.src?.kind ?? null]), [['2027-01-03', 'rhythm'], ['2027-02-03', null]]);
+  assert.deepEqual(read({ recurring: [rhythm], txs: [tx('n', '2027-01-10', -5000, 'RENT')] }).map((b) => b.on), ['2027-01-10', '2027-02-03'], 'not the rent twice');
+  assert.equal(read({ txs: [tx('s', '2027-01-03', -5000, 'RENT', false)] })[0].src, undefined, 'a statement’s row stays as the file said');
+
+  /* 10. A phone's older copy of the book still draws, and a gap a month out is looked past. */
+  const { ahead: _gone, ...older } = c;
+  assert.equal(look(older, wiChoices(older), []).w.breaks?.short, 2840.2);
+  assert.deepEqual(wiChoices(older), []);
+  assert.equal(wiLook(cvNext({ ...base, due: [{ ...rent, on: '2027-01-28' }] })), '2027-02-07');
+  assert.equal(cvNext({ ...base, balance: 90000 }).ahead, undefined, 'nothing short, nothing to carry');
+
+  console.log('copilot-core: what-if checks passed');
+}
+
+whatIfSuite().catch((e) => { console.error(e); process.exit(1); });

@@ -13,6 +13,8 @@
 //      action=owe      a debt, either way: new (the phone's uuid) or id to correct
 //                      one, direction in|out, name, amount, currency, due_on, note
 //      action=pay      a payment on a debt: id, new (the move's uuid), amount, on
+//      action=move     a bill put off: kind row|debt|rhythm, id, to, new (the
+//                      phone's uuid, so a retry moves it once)
 //      action=close    a debt closed with no payment: id, how settled|remove
 //
 // Every POST answers with the book as it now is, for the month and view the
@@ -21,7 +23,7 @@
 // balance and what is safe to spend today: the book is a dozen reads that page
 // would throw away.
 import { MoneyRefusal } from '@/lib/copilot/money/store';
-import { addEntry, balanceAndSafe, closeOwed, deleteEntry, editEntry, loadBook, payOwed, saveOwed, setBookBalance, setEntryCurrency } from '@/lib/copilot/money/bookstore';
+import { addEntry, balanceAndSafe, closeOwed, deleteEntry, editEntry, loadBook, moveBill, payOwed, saveOwed, setBookBalance, setEntryCurrency } from '@/lib/copilot/money/bookstore';
 import { getProfile } from '@/lib/copilot/base';
 import { todayIso } from '@/lib/copilot/db';
 import { fail, json, profileIdOr401, readJson } from '@/lib/copilot/http';
@@ -68,6 +70,10 @@ export async function POST(req: Request) {
         return await answer();
       }
       return await answer(await deleteEntry(auth.pid, id));
+    }
+    if (b.action === 'move') {
+      await moveBill(auth.pid, b);
+      return await answer();
     }
     if (b.action === 'balance') {
       await setBookBalance(auth.pid, b);

@@ -17,7 +17,7 @@
 // Pure: no DB, no network. copilot-core.test.ts holds it.
 
 import type { Obligation } from '../obligations';
-import type { BillDue } from './bills';
+import type { BillDue, BillSource } from './bills';
 import { bookMoney } from './book';
 import { latestRate, toCode, type FxTable } from './fx';
 import { addDay, dayLabel, daysBetween } from './ledger';
@@ -26,6 +26,11 @@ import type { Lasts } from './lasts';
 const round2 = (n: number) => Math.round(n * 100) / 100;
 /** Names put on a gap nobody covers alone. A fourth message is not a plan, it is a list. */
 const ASK_MAX = 3;
+
+/** How long a bill is asked to wait: a week is a favour, a month is a new arrangement. */
+export const MOVE_DAYS = 7;
+/** How far past the day in question the bills are read, so that one moved off it is still seen where it lands. */
+export const MOVE_ROOM = MOVE_DAYS + 3;
 
 /** Somebody who owes the person, as the card asks them. */
 export interface Debtor {
@@ -45,6 +50,15 @@ export interface CoverBill {
   owed: boolean;
   /** The day it was due, when that has gone: bills.ts counts it from tomorrow. */
   overdue: string | null;
+}
+
+/** A bill still to come, with what it takes to ask about it or take it out (whatif.ts). */
+export interface AheadBill extends CoverBill {
+  on: string;
+  /** In the debt's own currency, when that is another one: what the message names. */
+  own: { amount: number; currency: string } | null;
+  /** Null when there is nothing here to change: a later turn of it, or a row off a statement. */
+  src: BillSource | null;
 }
 
 export interface Cover {
@@ -71,6 +85,8 @@ export interface Cover {
   stillShort: number;
   /** Today's spending, already out of the balance: for what a usual day still has to take. */
   spentToday: number;
+  /** Every bill ahead, soonest first, when something is short: what Today's choices are tried against. Optional: a copy kept on a phone can be older. */
+  ahead?: AheadBill[];
 }
 
 export interface CoverInput {
@@ -86,6 +102,8 @@ export interface CoverInput {
   main: string;
   fx: FxTable;
   spentToday?: number;
+  /** The bills ahead and MOVE_ROOM days more; `due` when absent. */
+  further?: readonly BillDue[];
 }
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -108,10 +126,12 @@ export function coverNext(i: CoverInput): Cover {
   const on = broke ?? days[0];
 
   const debts = i.owed.filter((o) => o.direction === 'out');
-  const bills = due.filter((b) => b.on === on).sort((a, b) => b.amount - a.amount).map((b): CoverBill => {
-    const debt = debts.find((o) => sameName(o.counterparty, b.name));
+  const debtOf = (b: BillDue) => debts.find((o) => (b.src?.kind === 'debt' ? o.id === b.src.id : sameName(o.counterparty, b.name)));
+  const billOf = (b: BillDue): CoverBill => {
+    const debt = debtOf(b);
     return { name: b.name, amount: round2(b.amount), owed: !!debt, overdue: debt?.due_on && debt.due_on <= i.today ? debt.due_on : null };
-  });
+  };
+  const bills = due.filter((b) => b.on === on).sort((a, b) => b.amount - a.amount).map(billOf);
   const earlier = due.filter((b) => b.on < on);
   const later = due.filter((b) => b.on > on);
   const short = broke ? round2(through(on) - balance) : 0;
@@ -126,6 +146,14 @@ export function coverNext(i: CoverInput): Cover {
     later: { count: later.length, last: later[later.length - 1]?.on ?? null },
     who,
     stillShort: short > 0 ? Math.max(0, round2(short - who.reduce((a, d) => a + d.amount, 0))) : 0,
+    // Only a gap has choices to try, and a covered month is thirty rows the phone would carry for nothing.
+    ...(broke ? {
+      ahead: (i.further ?? i.due).filter((b) => b.on > i.today && b.amount > 0).map((b): AheadBill => {
+        const debt = debtOf(b);
+        const code = debt ? toCode(debt.currency) ?? i.main : i.currency;
+        return { ...billOf(b), on: b.on, own: debt && code !== i.currency ? { amount: round2(debt.amount), currency: code } : null, src: b.src ?? null };
+      }),
+    } : {}),
   };
 }
 
